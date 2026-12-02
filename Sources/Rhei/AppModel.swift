@@ -387,10 +387,7 @@ final class AppModel {
             alert.addButton(withTitle: "Cancel")
             guard alert.runModal() == .alertFirstButtonReturn else { return }
         }
-        Task {
-            if syncer != nil { await push() }
-            await connect(token: token, repository: repository)
-        }
+        Task { await connect(token: token, repository: repository) }
     }
 
     /// Creates a private repository and syncs with it.
@@ -411,7 +408,6 @@ final class AppModel {
             do {
                 let repository = try await GitHubAPI(token: token).createPrivateRepository(name)
                 repositories.insert(repository, at: 0)
-                if syncer != nil { await push() }
                 await connect(token: token, repository: repository)
             } catch {
                 report("Couldn't create the repository", error)
@@ -419,10 +415,12 @@ final class AppModel {
         }
     }
 
-    /// An empty repository gets this note (and, from a Mac that kept its
-    /// notes in git, that history as it is); otherwise the repository's note
-    /// replaces this one and the two histories are joined.
+    /// Sends this note to the repository it leaves, if any. Then an empty
+    /// repository gets this note (and, from a Mac that kept its notes in git,
+    /// that history as it is); otherwise the repository's note replaces this
+    /// one and the two histories are joined.
     private func connect(token: String, repository: GitHubAPI.Repository) async {
+        if syncer != nil { await push() }
         do {
             let api = GitHubAPI(token: token)
             let user = try await api.user()
