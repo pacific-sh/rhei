@@ -106,14 +106,9 @@ public actor Syncer {
 
     /// Nil when nothing new arrived.
     public func pull(localText: String) async throws -> Outcome? {
-        guard case .at(let commit, let etag) = try await remote.head(ifNoneMatch: state.etag) else {
-            state.lastSynced = .now
-            try folder.writeState(state)
-            return nil
-        }
+        guard case .at(let commit, let etag) = try await remote.head(ifNoneMatch: state.etag) else { return nil }
         guard commit != state.baseCommit else {
             state.etag = etag
-            state.lastSynced = .now
             try folder.writeState(state)
             return nil
         }
@@ -143,6 +138,8 @@ public actor Syncer {
         }
     }
 
+    /// Only a real exchange (connecting, receiving or sending a version)
+    /// moves `lastSynced`; a check that finds nothing new does not.
     private func settle(commit: String, blob: String?, text: String, etag: String?) throws {
         state.lastSynced = .now
         state.baseCommit = commit

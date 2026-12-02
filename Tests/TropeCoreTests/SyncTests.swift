@@ -117,7 +117,9 @@ struct SyncerTests {
         #expect(outcome.text.contains("from phone") && outcome.text.contains("typed on mac"))
         #expect(outcome.added.count == 1)
         #expect(await remote.puts == 1) // only the first connect
+        let synced = await mac.state.lastSynced
         #expect(try await mac.pull(localText: outcome.text) == nil) // nothing new now
+        #expect(await mac.state.lastSynced == synced) // and a check alone is not a sync
     }
 
     @Test("pushing sends the note once, and only when it changed") func pushOnlyChanges() async throws {
