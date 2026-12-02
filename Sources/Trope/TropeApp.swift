@@ -33,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Needed when run straight from `swift run`, without an app bundle.
         NSApp.setActivationPolicy(.regular)
         NSApp.activate()
+        Debug.applyAppearance()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

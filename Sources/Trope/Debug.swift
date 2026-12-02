@@ -9,8 +9,14 @@ import AppKit
 /// `open:QUERY` (open the first older line matching), `type:TEXT` (append to the note).
 @MainActor
 enum Debug {
-    /// `TROPE_HOVER=N`: show the rail's label N dashes up from now.
-    static let hoverBack = ProcessInfo.processInfo.environment["TROPE_HOVER"].flatMap { Int($0) }
+    /// `TROPE_APPEARANCE=dark` or `light`: overrides the system appearance.
+    static func applyAppearance() {
+        switch ProcessInfo.processInfo.environment["TROPE_APPEARANCE"] {
+        case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+        case "light": NSApp.appearance = NSAppearance(named: .aqua)
+        default: break
+        }
+    }
 
     static func applyIfRequested(to model: AppModel) {
         let environment = ProcessInfo.processInfo.environment

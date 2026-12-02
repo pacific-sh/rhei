@@ -2,21 +2,29 @@ import SwiftUI
 import TropeCore
 
 /// A column of short dashes, one per day the note changed, the last one now.
+/// Hidden until the pointer is over it, or while a past day is on screen.
 /// The day on screen is darker. Hover shows the date; click or drag picks a day.
 struct TimelineRail: View {
     let model: AppModel
     @State private var hoverIndex: Int?
+    @State private var railHovered = false
 
     static let pitch: CGFloat = 8
 
     var body: some View {
         let items = self.items
         let selected = selectedIndex(items)
+        let visible = railHovered || hoverIndex != nil || model.viewing != nil
 
         GeometryReader { outer in
+            // Built once the history is in, so it opens at the bottom (now)
+            // without scrolling it there, which would also move the note.
+            if model.isLoaded {
             ScrollViewReader { scroller in
                 ScrollView(.vertical, showsIndicators: false) {
                     dashes(items, selected: selected)
+                        .opacity(visible ? 1 : 0)
+                        .animation(.easeOut(duration: 0.15), value: visible)
                         .overlay { pointer(items) }
                         .padding(.vertical, 20)
                         .frame(maxWidth: .infinity, minHeight: outer.size.height)
@@ -24,14 +32,16 @@ struct TimelineRail: View {
                 // Lets the date label reach out over the note.
                 .scrollClipDisabled()
                 .defaultScrollAnchor(.bottom)
-                .onChange(of: items.count) { scroller.scrollTo(items.count - 1, anchor: .bottom) }
                 .onChange(of: selected) {
                     // Picked elsewhere (search): bring it into view. Not while
                     // pointing at the rail, so dashes never move under the cursor.
                     if hoverIndex == nil { scroller.scrollTo(selected, anchor: .center) }
                 }
             }
+            }
         }
+        .contentShape(Rectangle())
+        .onHover { railHovered = $0 }
     }
 
     private func dashes(_ items: [Int?], selected: Int) -> some View {
@@ -48,9 +58,6 @@ struct TimelineRail: View {
                     }
                     .id(index)
             }
-        }
-        .onChange(of: items.count) {
-            if let back = Debug.hoverBack, back < items.count { hoverIndex = items.count - 1 - back }
         }
     }
 
@@ -103,9 +110,10 @@ private struct DateLabel: View {
     var body: some View {
         Text(text)
             .font(.system(size: 11, design: .monospaced))
+            .foregroundStyle(Color(nsColor: Style.text))
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(Capsule().fill(Color(nsColor: Style.background)))
+            .background(Capsule().fill(Color(nsColor: Style.panel)))
             .overlay(Capsule().strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5))
             .fixedSize()
             .padding(.trailing, 2)

@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// The look, after Hundred Rabbits' Left: a small monospaced font, muted
-/// greys, and the text column set a quarter of the way in from the left.
+/// greys, an 80-character column.
 @MainActor
 enum Style {
     static let fontSize: CGFloat = 13
@@ -14,13 +14,27 @@ enum Style {
     static let minSideMargin: CGFloat = 32
     static let topMargin: CGFloat = 48
 
-    static let background = NSColor(name: nil) { appearance in
-        appearance.isDark ? NSColor(white: 0x22 / 255, alpha: 1) : NSColor(white: 0xE0 / 255, alpha: 1)
+    /// Warm paper in light mode, near-black in dark; the text is softened in
+    /// dark so it does not glare.
+    static let background = dynamic(light: 0xFAFAF8, dark: 0x191918)
+    static let text = dynamic(light: 0x1E1E1C, dark: 0xE4E2DD)
+    /// Floating panels sit a step above the page.
+    static let panel = dynamic(light: 0xFFFFFF, dark: 0x242422)
+    static let selection = NSColor(name: nil) { appearance in
+        appearance.isDark ? NSColor(white: 1, alpha: 0.14) : NSColor(white: 0, alpha: 0.08)
     }
-    static let text = NSColor(name: nil) { appearance in
-        appearance.isDark ? NSColor(white: 0xEE / 255, alpha: 1) : NSColor(white: 0x22 / 255, alpha: 1)
+
+    private static func dynamic(light: Int, dark: Int) -> NSColor {
+        NSColor(name: nil) { appearance in
+            let hex = appearance.isDark ? dark : light
+            return NSColor(
+                srgbRed: CGFloat((hex >> 16) & 0xFF) / 255,
+                green: CGFloat((hex >> 8) & 0xFF) / 255,
+                blue: CGFloat(hex & 0xFF) / 255,
+                alpha: 1
+            )
+        }
     }
-    static let faint = NSColor(white: 0x88 / 255, alpha: 1)
 
     static var paragraph: NSParagraphStyle {
         let style = NSMutableParagraphStyle()
@@ -81,6 +95,7 @@ struct NoteEditor: NSViewRepresentable {
         textView.font = Style.font
         textView.defaultParagraphStyle = Style.paragraph
         textView.typingAttributes = Style.attributes
+        textView.selectedTextAttributes = [.backgroundColor: Style.selection]
         textView.delegate = context.coordinator
 
         scrollView.documentView = textView
@@ -159,13 +174,12 @@ struct NoteEditor: NSViewRepresentable {
     }
 }
 
-/// Keeps the text in a column a quarter of the way in, however wide the window is.
+/// Keeps the text in a centred column however wide the window is.
 final class ColumnTextView: NSTextView {
     override func setFrameSize(_ newSize: NSSize) {
-        let left = max(Style.minSideMargin, newSize.width * 0.25)
-        let inset = NSSize(width: left, height: Style.topMargin)
+        let width = max(100, min(Style.column, newSize.width - 2 * Style.minSideMargin))
+        let inset = NSSize(width: (newSize.width - width) / 2, height: Style.topMargin)
         if textContainerInset != inset { textContainerInset = inset }
-        let width = max(100, min(Style.column, newSize.width - left - Style.minSideMargin))
         if let container = textContainer, container.size.width != width {
             container.size = NSSize(width: width, height: .greatestFiniteMagnitude)
         }

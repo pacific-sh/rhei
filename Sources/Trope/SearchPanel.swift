@@ -49,11 +49,13 @@ struct SearchPanel: View {
             }
         }
         .frame(width: 540)
+        .foregroundStyle(Color(nsColor: Style.text))
         .background(
             RoundedRectangle(cornerRadius: 10)
-                .fill(Color(nsColor: Style.background))
+                .fill(Color(nsColor: Style.panel))
                 .shadow(color: .black.opacity(0.15), radius: 20, y: 8)
         )
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5))
         .onAppear { focused = true }
     }
 
