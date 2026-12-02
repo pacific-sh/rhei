@@ -12,39 +12,41 @@ final class AppModel {
     /// The note now. The editor writes here on every keystroke.
     private(set) var text = ""
     private(set) var history = History.empty
+    /// Nothing is written until the note has been read: saving before that
+    /// would overwrite it with an empty one.
+    private(set) var isLoaded = false
+    private(set) var status = Status.ok
     /// The version on screen, or nil for now (editable).
     private(set) var viewing: Int?
     private(set) var isSearchOpen = false
     private(set) var query = ""
     private(set) var hits: [History.Hit] = []
-    private(set) var status = Status.ok
     private(set) var editorCommand: EditorCommand?
     private(set) var pastCommand: EditorCommand?
-    /// Lets a debug state open Settings, which only a view can do.
-    var debugOpenSettings = false
 
-    private let folder = NoteFolder(root: AppModel.folderURL())
-    /// Present while signed in to GitHub and connected to a repository.
-    private var syncer: Syncer?
-    private var versions: [Version] = []
-    private var saveTask: Task<Void, Never>?
-    private var intervalTask: Task<Void, Never>?
-    private var pullTask: Task<Void, Never>?
-    private(set) var isSyncing = false
-    private var needsPush = false
-    private var started = false
-    /// Nothing is written until the note has been read: saving before that
-    /// would overwrite it with an empty one.
-    private(set) var isLoaded = false
-    /// "owner/name" of the repository the note syncs with, or nil.
-    private(set) var remote: String?
     /// The GitHub login, while signed in.
     private(set) var account: String?
     /// The signed-in user's repositories, for picking one in Settings.
     private(set) var repositories: [GitHubAPI.Repository] = []
+    /// "owner/name" of the repository the note syncs with, or nil.
+    private(set) var remote: String?
+    private(set) var isSyncing = false
     private(set) var lastSynced: Date?
     /// The note as last agreed with the repository; nil when not connected.
     private(set) var baseText: String?
+
+    /// Lets a debug state open Settings, which only a view can do.
+    var debugOpenSettings = false
+
+    private let folder = NoteFolder(root: AppModel.folderURL())
+    private var versions: [Version] = []
+    private var started = false
+    private var saveTask: Task<Void, Never>?
+    /// Present while signed in to GitHub and connected to a repository.
+    private var syncer: Syncer?
+    private var needsPush = false
+    private var intervalTask: Task<Void, Never>?
+    private var pullTask: Task<Void, Never>?
 
     var hasUnsentChanges: Bool {
         baseText.map { $0 != text } ?? false
