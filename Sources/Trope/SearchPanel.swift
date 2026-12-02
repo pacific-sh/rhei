@@ -29,7 +29,7 @@ struct SearchPanel: View {
                     LazyVStack(spacing: 0) {
                         ForEach(Array(model.hits.enumerated()), id: \.element.id) { index, hit in
                             HStack(spacing: 12) {
-                                Text(hit.text).lineLimit(1)
+                                Text(snippet(hit.text)).lineLimit(1)
                                 Spacer(minLength: 8)
                                 Text(date(hit)).foregroundStyle(.secondary)
                             }
@@ -77,6 +77,31 @@ struct SearchPanel: View {
     private func open(_ index: Int) {
         guard model.hits.indices.contains(index) else { return }
         model.open(model.hits[index])
+    }
+
+    /// The line with what matched highlighted. A long line starts near its
+    /// first match, so the match is in view.
+    private func snippet(_ text: String) -> AttributedString {
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+        let words = model.query.split(whereSeparator: \.isWhitespace).map(String.init)
+        var line = text
+        let first = words.compactMap { text.range(of: $0, options: options) }.min { $0.lowerBound < $1.lowerBound }
+        if let first, text.distance(from: text.startIndex, to: first.lowerBound) > 24 {
+            var start = text.index(first.lowerBound, offsetBy: -12)
+            if let space = text[start..<first.lowerBound].firstIndex(of: " ") {
+                start = text.index(after: space)
+            }
+            line = "…" + text[start...]
+        }
+        var result = AttributedString(line)
+        for word in words {
+            var from = result.startIndex
+            while from < result.endIndex, let match = result[from...].range(of: word, options: options) {
+                result[match].backgroundColor = Color.primary.opacity(0.16)
+                from = match.upperBound
+            }
+        }
+        return result
     }
 
     /// "now" for lines in the note now; the day it was written otherwise.
