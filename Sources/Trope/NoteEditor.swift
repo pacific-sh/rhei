@@ -26,7 +26,7 @@ enum Style {
     }
 }
 
-/// The note now: a plain-text editor centred in a column.
+/// Plain text in a centred column. Read-only when showing the past.
 struct NoteEditor: NSViewRepresentable {
     let text: String
     let command: EditorCommand?
@@ -106,8 +106,7 @@ struct NoteEditor: NSViewRepresentable {
     }
 
     private static func perform(_ action: EditorCommand.Action, on textView: NSTextView) {
-        guard textView.isEditable else { return }
-        textView.window?.makeFirstResponder(textView)
+        if textView.isEditable { textView.window?.makeFirstResponder(textView) }
         switch action {
         case .focus:
             break
@@ -121,7 +120,6 @@ struct NoteEditor: NSViewRepresentable {
         case .select(let range):
             textView.setSelectedRange(range)
             textView.scrollRangeToVisible(range)
-            textView.showFindIndicator(for: range)
         }
     }
 

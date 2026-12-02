@@ -6,7 +6,7 @@ struct ContentView: View {
     var body: some View {
         HStack(spacing: 0) {
             ZStack(alignment: .top) {
-                // Always alive, so undo and scroll survive a trip to the past.
+                // Always alive, so undo and scroll survive a look at the past.
                 NoteEditor(
                     text: model.text,
                     command: model.editorCommand,
@@ -17,7 +17,12 @@ struct ContentView: View {
                 .allowsHitTesting(model.viewing == nil)
 
                 if let version = model.viewing, model.history.versions.indices.contains(version) {
-                    PastView(model: model, version: version)
+                    NoteEditor(
+                        text: model.history.versions[version].text,
+                        command: model.pastCommand,
+                        isActive: false,
+                        onChange: { _ in }
+                    )
                 }
 
                 if model.isSearchOpen {

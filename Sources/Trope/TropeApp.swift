@@ -13,7 +13,17 @@ struct TropeApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 860, height: 720)
-        .commands { TropeCommands(model: model) }
+        .commands {
+            CommandGroup(replacing: .newItem) {}
+            CommandGroup(replacing: .saveItem) {
+                Button("Save") { model.saveNow() }
+                    .keyboardShortcut("s")
+            }
+            CommandGroup(replacing: .textEditing) {
+                Button("Search") { model.openSearch() }
+                    .keyboardShortcut("f")
+            }
+        }
     }
 }
 
@@ -26,32 +36,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
-    }
-}
-
-struct TropeCommands: Commands {
-    let model: AppModel
-
-    var body: some Commands {
-        CommandGroup(replacing: .newItem) {
-            Button("Show Note in Finder") { model.revealInFinder() }
-            Button("Change Notes Folder…") { model.chooseFolder() }
-        }
-        CommandGroup(replacing: .saveItem) {
-            Button("Save and Sync") { model.saveNow() }
-                .keyboardShortcut("s")
-        }
-        // Replaces Find and Spelling: ⌘F searches the whole history instead.
-        CommandGroup(replacing: .textEditing) {
-            Button("Search Everything…") { model.openSearch() }
-                .keyboardShortcut("f")
-        }
-        CommandMenu("Time") {
-            Button("Back a Day") { model.step(-1) }
-                .keyboardShortcut("[")
-            Button("Forward a Day") { model.step(1) }
-                .keyboardShortcut("]")
-            Button("Back to Now") { model.escape() }
-        }
     }
 }

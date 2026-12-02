@@ -27,21 +27,9 @@ struct HistoryTests {
             (16, 10, "candies for lisa\n\nfind a handyman"),
         ])
         #expect(history.days.count == 2)
-        #expect(history.days[0].edits == 2)
+        #expect(history.days[0].versions.count == 2)
         #expect(history.versions[history.days[0].last].text == "flat in glasgow\n\ncandies for lisa")
         #expect(history.day(ofVersion: 2) == 1)
-    }
-
-    @Test("a past line is new that day, or gone since") func aPastLineIsNewThat() {
-        let history = history([
-            (14, 9, "flat in glasgow\n\ncandies for lisa"),
-            (16, 10, "candies for lisa\n\nfind a handyman"),
-        ])
-        let lines = history.lines(atVersion: 1, current: "find a handyman\n\nwrite more!")
-        #expect(lines.map(\.text) == ["candies for lisa", "", "find a handyman"])
-        #expect(lines.map(\.isNew) == [false, false, true])
-        #expect(lines.map(\.isGone) == [true, false, false])
-        #expect(lines[1].isBlank)
     }
 
     @Test("search finds lines now and lines long gone") func searchFindsLinesNowAndLines() {
@@ -56,8 +44,7 @@ struct HistoryTests {
         ])
         #expect(hits[0].isCurrent && hits[0].first == 2)
         #expect(hits[1].isCurrent && hits[1].first == nil)
-        #expect(!hits[3].isCurrent && hits[3].first == 0 && hits[3].last == 0)
-        #expect(history.days(of: hits) == [0, 1, 2])
+        #expect(!hits[3].isCurrent && hits[3].first == 0)
     }
 
     @Test("search needs every word, ignoring case and accents") func searchNeedsEveryWordIgnoringCase() {
@@ -74,16 +61,7 @@ struct HistoryTests {
             (14, 11, "a"),
         ])
         let hit = try! #require(history.search("letter", current: "a").first)
-        #expect(hit.first == 1 && hit.last == 1)
-    }
-
-    @Test("one step back skips days that look like now") func oneStepBackSkipsDaysThat() {
-        let history = history([
-            (14, 9, "a"),
-            (16, 9, "a\n\nb"),
-        ])
-        #expect(history.latestDay(differingFrom: "a\n\nb") == 0)
-        #expect(history.latestDay(differingFrom: "c") == 1)
+        #expect(hit.first == 1 && !hit.isCurrent)
     }
 
     @Test("windows line endings split like unix ones") func windowsLineEndingsSplitLikeUnix() {

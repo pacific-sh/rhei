@@ -14,10 +14,7 @@ public struct Version: Sendable, Hashable, Identifiable {
 }
 
 /// Every saved version of the note, grouped by the day it was saved on.
-///
-/// Done items are deleted from the note, so the past is not further down
-/// the page: it is in earlier versions. History answers "what did the note
-/// look like then", "what was new that day", and "when did I write X".
+/// Done items are deleted from the note, so the past lives in versions.
 public struct History: Sendable {
     public struct Day: Sendable, Identifiable, Hashable {
         /// Position in `days`, oldest first.
@@ -28,27 +25,13 @@ public struct History: Sendable {
         public let versions: Range<Int>
         /// The last version of the day: the note as it stood that evening.
         public var last: Int { versions.upperBound - 1 }
-        public var edits: Int { versions.count }
     }
 
-    /// One line of a past version, marked against the note as it is now.
-    public struct Line: Sendable, Identifiable, Hashable {
-        public let id: Int
-        public let text: String
-        /// Blank separator line.
-        public let isBlank: Bool
-        /// Not in the note at the end of the previous day.
-        public let isNew: Bool
-        /// Not in the note any more: done, or dropped.
-        public let isGone: Bool
-    }
-
-    /// A line that matches a search, wherever in time it lived.
+    /// A line that matches a search.
     public struct Hit: Sendable, Identifiable, Hashable {
         public let text: String
-        /// First and last version the line was in; nil if it was never saved.
+        /// The first version the line was in; nil if it was never saved.
         public let first: Int?
-        public let last: Int?
         /// The line is in the note now.
         public let isCurrent: Bool
         public var id: String { text }
@@ -71,9 +54,7 @@ public struct History: Sendable {
 
         var days: [Day] = []
         var dayOfVersion: [Int] = []
-        var spans: [String: ClosedRange<Int>] = [:]
         dayOfVersion.reserveCapacity(versions.count)
-
         var start = 0
         while start < versions.count {
             let date = calendar.startOfDay(for: versions[start].date)
@@ -86,10 +67,10 @@ public struct History: Sendable {
             start = end
         }
 
+        var spans: [String: ClosedRange<Int>] = [:]
         for (index, version) in versions.enumerated() {
             for key in Lines.keys(version.text) {
-                let span = spans[key].map { $0.lowerBound...index } ?? index...index
-                spans[key] = span
+                spans[key] = spans[key].map { $0.lowerBound...index } ?? index...index
             }
         }
 
@@ -103,26 +84,9 @@ public struct History: Sendable {
         dayOfVersion[index]
     }
 
-    /// A past version's lines, each marked as new that day or gone since.
-    public func lines(atVersion index: Int, current: String) -> [Line] {
-        let day = day(ofVersion: index)
-        let before = day > 0 ? Lines.keys(versions[days[day - 1].last].text) : []
-        let now = Lines.keys(current)
-        return Lines.split(versions[index].text).enumerated().map { offset, raw in
-            let key = Lines.key(raw)
-            return Line(
-                id: offset,
-                text: String(raw),
-                isBlank: key == nil,
-                isNew: key.map { !before.contains($0) } ?? false,
-                isGone: key.map { !now.contains($0) } ?? false
-            )
-        }
-    }
-
     /// Lines matching every word of the query, in the note now and in every
     /// version before. Lines in the note now come first, in note order; then
-    /// lines that are gone, the most recently gone first.
+    /// the rest, most recently seen first.
     public func search(_ query: String, current: String, limit: Int = 80) -> [Hit] {
         let words = query.split(whereSeparator: \.isWhitespace)
         guard !words.isEmpty else { return [] }
@@ -134,28 +98,16 @@ public struct History: Sendable {
         var seen: Set<String> = []
         for raw in Lines.split(current) {
             guard let key = Lines.key(raw), matches(key), seen.insert(key).inserted else { continue }
-            let span = spans[key]
-            hits.append(Hit(text: key, first: span?.lowerBound, last: span?.upperBound, isCurrent: true))
+            hits.append(Hit(text: key, first: spans[key]?.lowerBound, isCurrent: true))
         }
 
-        let gone = spans
+        let past = spans
             .filter { !seen.contains($0.key) && matches($0.key) }
             .sorted { ($0.value.upperBound, $0.key) > ($1.value.upperBound, $1.key) }
             .prefix(max(0, limit - hits.count))
-        for (key, span) in gone {
-            hits.append(Hit(text: key, first: span.lowerBound, last: span.upperBound, isCurrent: false))
+        for (key, span) in past {
+            hits.append(Hit(text: key, first: span.lowerBound, isCurrent: false))
         }
         return hits
-    }
-
-    /// The days on which these lines were first written.
-    public func days(of hits: [Hit]) -> Set<Int> {
-        Set(hits.compactMap { $0.first.map(day(ofVersion:)) })
-    }
-
-    /// The newest day whose evening note differs from `text`: one step back
-    /// from now should always show something different.
-    public func latestDay(differingFrom text: String) -> Int? {
-        days.lastIndex { versions[$0.last].text != text }
     }
 }
