@@ -106,6 +106,29 @@ final class AppModel {
         try folder.writeHistory(versions)
     }
 
+    private func observeApp() {
+        let center = NotificationCenter.default
+        _ = center.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if self.isLoaded { try? self.folder.writeNote(self.text) }
+            }
+        }
+        // Coming back to Rhei: look for what other devices pushed.
+        _ = center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                Task { await self.pull() }
+            }
+        }
+        // Esc closes search, then returns to now.
+        _ = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let isEscape = event.keyCode == 53 && event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty
+            let handled = isEscape && MainActor.assumeIsolated { self?.escape() ?? false }
+            return handled ? nil : event
+        }
+    }
+
     /// From the editor, on every change.
     func edited(_ newText: String) {
         guard isLoaded, newText != text else { return }
@@ -122,6 +145,8 @@ final class AppModel {
             }
         }
     }
+
+    // MARK: - Sync
 
     func saveNow() {
         Task { await push() }
@@ -245,29 +270,6 @@ final class AppModel {
         history = History(versions: versions)
     }
 
-    private func observeApp() {
-        let center = NotificationCenter.default
-        _ = center.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                if self.isLoaded { try? self.folder.writeNote(self.text) }
-            }
-        }
-        // Coming back to Rhei: look for what other devices pushed.
-        _ = center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                Task { await self.pull() }
-            }
-        }
-        // Esc closes search, then returns to now.
-        _ = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            let isEscape = event.keyCode == 53 && event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty
-            let handled = isEscape && MainActor.assumeIsolated { self?.escape() ?? false }
-            return handled ? nil : event
-        }
-    }
-
     // MARK: - Time
 
     func show(version: Int?) {
@@ -328,6 +330,12 @@ final class AppModel {
     // MARK: - GitHub
 
     private static let loginKey = "githubLogin"
+
+    /// The GitHub token. Runs on a test folder (RHEI_DIR) stay signed out and
+    /// never touch the keychain.
+    private static func token() -> String? {
+        ProcessInfo.processInfo.environment["RHEI_DIR"] == nil ? TokenStore.load() : nil
+    }
 
     /// Signs in with a code typed on github.com. The repository is picked
     /// afterwards, in Settings.
@@ -467,24 +475,7 @@ final class AppModel {
         alert.runModal()
     }
 
-    /// For a picture of Settings while connected, without signing in.
-    func debugPretendConnected() {
-        account = "esafev"
-        repositories = ["esafev/notes", "esafev/obsidian-vault", "esafev/dotfiles"].map {
-            try! JSONDecoder().decode(GitHubAPI.Repository.self, from: Data(#"{"full_name":"\#($0)","default_branch":"main"}"#.utf8))
-        }
-        remote = "esafev/notes"
-        lastSynced = Date.now.addingTimeInterval(-120)
-        baseText = text + "x"
-    }
-
     // MARK: - Folder
-
-    /// The GitHub token. Runs on a test folder (RHEI_DIR) stay signed out and
-    /// never touch the keychain.
-    private static func token() -> String? {
-        ProcessInfo.processInfo.environment["RHEI_DIR"] == nil ? TokenStore.load() : nil
-    }
 
     private static func folderURL() -> URL {
         if let path = ProcessInfo.processInfo.environment["RHEI_DIR"] {
@@ -499,5 +490,18 @@ final class AppModel {
             try? files.moveItem(at: earlier, to: folder)
         }
         return folder
+    }
+
+    // MARK: - Debug
+
+    /// For a picture of Settings while connected, without signing in.
+    func debugPretendConnected() {
+        account = "esafev"
+        repositories = ["esafev/notes", "esafev/obsidian-vault", "esafev/dotfiles"].map {
+            try! JSONDecoder().decode(GitHubAPI.Repository.self, from: Data(#"{"full_name":"\#($0)","default_branch":"main"}"#.utf8))
+        }
+        remote = "esafev/notes"
+        lastSynced = Date.now.addingTimeInterval(-120)
+        baseText = text + "x"
     }
 }
