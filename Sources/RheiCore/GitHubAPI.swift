@@ -38,11 +38,6 @@ public struct GitHubAPI: Sendable {
     }
 
     /// Nil when it does not exist (or the token can't see it).
-    public func repository(_ fullName: String) async throws -> Repository? {
-        let (data, response) = try await send("GET", "/repos/\(fullName)", allow: [404])
-        return response.statusCode == 404 ? nil : try decode(Repository.self, from: data)
-    }
-
     /// Repositories the signed-in user owns, most recently updated first.
     public func repositories() async throws -> [Repository] {
         try decode([Repository].self, from: try await send("GET", "/user/repos?affiliation=owner&sort=updated&per_page=100").data)
