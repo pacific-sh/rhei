@@ -149,23 +149,3 @@ public struct SyncState: Codable, Sendable, Equatable {
         baseText = ""
     }
 }
-
-extension Version: Codable {
-    enum CodingKeys: String, CodingKey { case id, date, text }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(
-            id: try container.decode(String.self, forKey: .id),
-            date: try container.decode(Date.self, forKey: .date),
-            text: try container.decode(String.self, forKey: .text)
-        )
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(id, forKey: .id)
-        try container.encode(date, forKey: .date)
-        try container.encode(text, forKey: .text)
-    }
-}

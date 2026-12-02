@@ -6,7 +6,7 @@ import Glibc
 #endif
 
 /// One saved state of the note.
-public struct Version: Sendable, Hashable, Identifiable {
+public struct Version: Codable, Sendable, Hashable, Identifiable {
     public let id: String
     public let date: Date
     public let text: String
