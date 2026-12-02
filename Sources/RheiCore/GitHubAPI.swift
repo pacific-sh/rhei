@@ -27,12 +27,10 @@ public struct GitHubAPI: Sendable {
     public struct Repository: Decodable, Sendable, Hashable, Identifiable {
         public let fullName: String
         public let defaultBranch: String
-        public let isPrivate: Bool
         public var id: String { fullName }
         enum CodingKeys: String, CodingKey {
             case fullName = "full_name"
             case defaultBranch = "default_branch"
-            case isPrivate = "private"
         }
     }
 
@@ -58,7 +56,6 @@ public struct GitHubAPI: Sendable {
 
     // MARK: Requests
 
-    @discardableResult
     func send(
         _ method: String,
         _ path: String,
@@ -265,8 +262,9 @@ public enum TokenStore {
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
-        return String(data: data, encoding: .utf8)?.nilIfEmpty
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data,
+              let token = String(data: data, encoding: .utf8), !token.isEmpty else { return nil }
+        return token
     }
 
     public static func save(_ token: String) throws {
@@ -287,8 +285,4 @@ public enum TokenStore {
     private static var baseQuery: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
     }
-}
-
-extension String {
-    var nilIfEmpty: String? { isEmpty ? nil : self }
 }

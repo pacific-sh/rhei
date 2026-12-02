@@ -12,7 +12,7 @@ public struct NoteFolder: Sendable {
         self.root = root
     }
 
-    public var noteURL: URL { root.appending(path: "note.txt") }
+    private var noteURL: URL { root.appending(path: "note.txt") }
     private var metaURL: URL { root.appending(path: ".rhei") }
     private var historyURL: URL { metaURL.appending(path: "history.json") }
     private var stateURL: URL { metaURL.appending(path: "sync.json") }
@@ -141,18 +141,12 @@ public struct SyncState: Codable, Sendable, Equatable {
     public var authorName: String
     public var authorEmail: String
 
-    public init(
-        repository: String, branch: String, authorName: String = "Rhei", authorEmail: String = "rhei@localhost",
-        baseCommit: String? = nil, baseBlob: String? = nil, baseText: String = "", etag: String? = nil
-    ) {
+    public init(repository: String, branch: String, authorName: String = "Rhei", authorEmail: String = "rhei@localhost") {
         self.repository = repository
         self.branch = branch
         self.authorName = authorName
         self.authorEmail = authorEmail
-        self.baseCommit = baseCommit
-        self.baseBlob = baseBlob
-        self.baseText = baseText
-        self.etag = etag
+        baseText = ""
     }
 }
 

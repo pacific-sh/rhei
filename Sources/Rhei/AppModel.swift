@@ -487,7 +487,7 @@ final class AppModel {
     func debugPretendConnected() {
         account = "esafev"
         repositories = ["esafev/notes", "esafev/obsidian-vault", "esafev/dotfiles"].map {
-            try! JSONDecoder().decode(GitHubAPI.Repository.self, from: Data(#"{"full_name":"\#($0)","default_branch":"main","private":true}"#.utf8))
+            try! JSONDecoder().decode(GitHubAPI.Repository.self, from: Data(#"{"full_name":"\#($0)","default_branch":"main"}"#.utf8))
         }
         remote = "esafev/notes"
         lastSynced = Date.now.addingTimeInterval(-120)
