@@ -9,6 +9,7 @@ struct TropeApp: App {
     var body: some Scene {
         Window("Trope", id: "main") {
             ContentView(model: model)
+                .background(WindowStyle())
                 .task { await model.start() }
         }
         .windowStyle(.hiddenTitleBar)
