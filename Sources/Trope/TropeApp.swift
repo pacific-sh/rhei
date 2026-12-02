@@ -6,7 +6,6 @@ import TropeCore
 struct TropeApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model = AppModel()
-    @AppStorage(Appearance.key) private var appearance = Appearance.system
 
     var body: some Scene {
         Window("Trope", id: "main") {
@@ -20,14 +19,7 @@ struct TropeApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 860, height: 720)
         .commands {
-            CommandGroup(replacing: .newItem) {
-                if let remote = model.remote {
-                    Button("Open \(remote) on GitHub") { model.openOnGitHub() }
-                    Button("Log Out of GitHub") { model.logOut() }
-                } else {
-                    Button("Log In with GitHub…") { model.logIn() }
-                }
-            }
+            CommandGroup(replacing: .newItem) {}
             CommandGroup(replacing: .saveItem) {
                 Button("Save") { model.saveNow() }
                     .keyboardShortcut("s")
@@ -36,39 +28,62 @@ struct TropeApp: App {
                 Button("Search") { model.openSearch() }
                     .keyboardShortcut("f")
             }
-            CommandGroup(before: .toolbar) {
-                Picker("Appearance", selection: $appearance) {
-                    Text("System").tag(Appearance.system)
-                    Text("Light").tag(Appearance.light)
-                    Text("Dark").tag(Appearance.dark)
-                }
-                .onChange(of: appearance) { Appearance.apply(appearance) }
-            }
         }
 
         Settings {
-            SyncSettings(model: model)
+            SettingsView(model: model)
         }
     }
 }
 
-/// ⌘, : how often Trope saves a version and syncs while open.
-private struct SyncSettings: View {
+/// ⌘, : GitHub, how often to sync, and appearance.
+private struct SettingsView: View {
     let model: AppModel
     @AppStorage(AppModel.intervalKey) private var hours = AppModel.defaultInterval
+    @AppStorage(Appearance.key) private var appearance = Appearance.system
 
     var body: some View {
         Form {
-            Picker("Sync every", selection: $hours) {
-                ForEach([1, 3, 6, 12, 24], id: \.self) { Text($0 == 1 ? "hour" : "\($0) hours").tag($0) }
+            Section("GitHub") {
+                if let remote = model.remote {
+                    LabeledContent("Repository") {
+                        Button(remote) { model.openOnGitHub() }
+                            .buttonStyle(.link)
+                    }
+                    Button("Log Out") { model.logOut() }
+                } else {
+                    LabeledContent("Not connected") {
+                        Button("Log In with GitHub…") { model.logIn() }
+                    }
+                }
             }
-            Text("Also at launch, on quit and on ⌘S. Changes from other devices come in whenever Trope is in front.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
+            Section {
+                Picker("Send every", selection: $hours) {
+                    ForEach([1, 3, 6, 12, 24], id: \.self) { Text($0 == 1 ? "hour" : "\($0) hours").tag($0) }
+                }
+            } header: {
+                Text("Sync")
+            } footer: {
+                Text("Also at launch, on quit and on ⌘S. Changes from other devices come in while Trope is in front.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Section("Appearance") {
+                Picker("Theme", selection: $appearance) {
+                    Text("System").tag(Appearance.system)
+                    Text("Light").tag(Appearance.light)
+                    Text("Dark").tag(Appearance.dark)
+                }
+                .pickerStyle(.segmented)
+            }
         }
-        .padding(20)
-        .frame(width: 320)
+        .formStyle(.grouped)
+        .frame(width: 440)
+        .fixedSize(horizontal: false, vertical: true)
         .onChange(of: hours) { model.restartInterval() }
+        .onChange(of: appearance) { Appearance.apply(appearance) }
     }
 }
 

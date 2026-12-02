@@ -36,6 +36,8 @@ final class AppModel {
     private(set) var status = Status.ok
     private(set) var editorCommand: EditorCommand?
     private(set) var pastCommand: EditorCommand?
+    /// Lets a debug state open Settings, which only a view can do.
+    var debugOpenSettings = false
 
     private let folder = NoteFolder(root: AppModel.folderURL())
     /// Present while signed in to GitHub and connected to a repository.

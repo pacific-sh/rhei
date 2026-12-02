@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
     let model: AppModel
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -64,6 +65,7 @@ struct ContentView: View {
         .background(Color(nsColor: Style.background))
         .ignoresSafeArea()
         .frame(minWidth: 420, minHeight: 320)
+        .onChange(of: model.debugOpenSettings) { if model.debugOpenSettings { openSettings() } }
     }
 }
 

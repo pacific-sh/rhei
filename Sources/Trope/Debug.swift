@@ -50,6 +50,8 @@ enum Debug {
             Timer.scheduledTimer(withTimeInterval: Double(argument) ?? 1, repeats: false) { _ in
                 MainActor.assumeIsolated { NSApp.terminate(nil) }
             }
+        case "settings":
+            model.debugOpenSettings = true
         case "type":
             model.edited(model.text + argument.replacingOccurrences(of: "\\n", with: "\n"))
         default:
@@ -58,7 +60,7 @@ enum Debug {
     }
 
     private static func snapshot(to url: URL) {
-        guard let window = NSApp.windows.first(where: \.isVisible),
+        guard let window = NSApp.orderedWindows.first(where: \.isVisible) ?? NSApp.windows.first(where: \.isVisible),
               let view = window.contentView?.superview ?? window.contentView,
               let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: bitmap)
