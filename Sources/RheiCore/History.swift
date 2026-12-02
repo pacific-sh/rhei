@@ -1,9 +1,4 @@
 import Foundation
-#if canImport(Darwin)
-import Darwin
-#else
-import Glibc
-#endif
 
 /// One saved state of the note.
 public struct Version: Codable, Sendable, Hashable, Identifiable {
