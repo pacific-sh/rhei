@@ -9,10 +9,9 @@ struct TropeApp: App {
     var body: some Scene {
         Window("Trope", id: "main") {
             ContentView(model: model)
-                .background(WindowStyle())
                 .task { await model.start() }
         }
-        .windowStyle(.hiddenTitleBar)
+        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
         .defaultSize(width: 860, height: 720)
         .commands {
             CommandGroup(replacing: .newItem) {}

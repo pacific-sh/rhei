@@ -26,11 +26,18 @@ struct TimelineRail: View {
                         .opacity(visible ? 1 : 0)
                         .animation(.easeOut(duration: 0.15), value: visible)
                         .overlay { pointer(items) }
-                        .padding(.vertical, 20)
+                        .padding(.top, Style.header + 12)
+                        .padding(.bottom, 20)
                         .frame(maxWidth: .infinity, minHeight: outer.size.height)
                 }
-                // Lets the date label reach out over the note.
+                // Lets the date label reach out over the note, while dashes
+                // scrolled up stop at the toolbar.
                 .scrollClipDisabled()
+                .mask(alignment: .top) {
+                    Rectangle()
+                        .padding(.top, Style.header)
+                        .padding(.leading, -400)
+                }
                 .defaultScrollAnchor(.bottom)
                 .onChange(of: selected) {
                     // Picked elsewhere (search): bring it into view. Not while
@@ -110,10 +117,9 @@ private struct DateLabel: View {
     var body: some View {
         Text(text)
             .font(.system(size: 11, design: .monospaced))
-            .foregroundStyle(Color(nsColor: Style.text))
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(Capsule().fill(Color(nsColor: Style.panel)))
+            .background(Capsule().fill(Color(nsColor: .windowBackgroundColor)))
             .overlay(Capsule().strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5))
             .fixedSize()
             .padding(.trailing, 2)

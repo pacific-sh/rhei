@@ -52,11 +52,29 @@ enum Debug {
         }
     }
 
+    /// Draws every visible window of the app at its place on screen, so
+    /// popovers such as search suggestions are in the picture too.
     private static func snapshot(to url: URL) {
-        guard let window = NSApp.windows.first(where: \.isVisible),
-              let view = window.contentView?.superview ?? window.contentView,
-              let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
-        view.cacheDisplay(in: view.bounds, to: bitmap)
-        try? bitmap.representation(using: .png, properties: [:])?.write(to: url)
+        let windows = NSApp.windows.filter(\.isVisible).sorted { $0.orderedIndex > $1.orderedIndex }
+        guard let main = windows.last else { return }
+        let bounds = windows.reduce(main.frame) { $0.union($1.frame) }
+        let scale = main.backingScaleFactor
+        guard let canvas = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(bounds.width * scale), pixelsHigh: Int(bounds.height * scale),
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ) else { return }
+        canvas.size = bounds.size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: canvas)
+        for window in windows {
+            guard let view = window.contentView?.superview ?? window.contentView,
+                  let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            let origin = NSPoint(x: window.frame.minX - bounds.minX, y: window.frame.minY - bounds.minY)
+            bitmap.draw(in: NSRect(origin: origin, size: window.frame.size), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        try? canvas.representation(using: .png, properties: [:])?.write(to: url)
     }
 }

@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// The look, after Hundred Rabbits' Left: a small monospaced font, muted
-/// greys, an 80-character column.
+/// A small monospaced font in an 80-character column, after Hundred
+/// Rabbits' Left, on system colours.
 @MainActor
 enum Style {
     static let fontSize: CGFloat = 13
@@ -17,27 +17,10 @@ enum Style {
     /// the top margin, so text at rest never sits in it.
     static let header: CGFloat = 38
 
-    /// Warm paper in light mode, near-black in dark; the text is softened in
-    /// dark so it does not glare.
-    static let background = dynamic(light: 0xFAFAF8, dark: 0x191918)
-    static let text = dynamic(light: 0x1E1E1C, dark: 0xE4E2DD)
-    /// Floating panels sit a step above the page.
-    static let panel = dynamic(light: 0xFFFFFF, dark: 0x242422)
-    static let selection = NSColor(name: nil) { appearance in
-        appearance.isDark ? NSColor(white: 1, alpha: 0.14) : NSColor(white: 0, alpha: 0.08)
-    }
-
-    private static func dynamic(light: Int, dark: Int) -> NSColor {
-        NSColor(name: nil) { appearance in
-            let hex = appearance.isDark ? dark : light
-            return NSColor(
-                srgbRed: CGFloat((hex >> 16) & 0xFF) / 255,
-                green: CGFloat((hex >> 8) & 0xFF) / 255,
-                blue: CGFloat(hex & 0xFF) / 255,
-                alpha: 1
-            )
-        }
-    }
+    /// System colours: they follow light and dark mode and settings such as
+    /// Increase Contrast.
+    static let background = NSColor.textBackgroundColor
+    static let text = NSColor.textColor
 
     static var paragraph: NSParagraphStyle {
         let style = NSMutableParagraphStyle()
@@ -49,10 +32,6 @@ enum Style {
     static var attributes: [NSAttributedString.Key: Any] {
         [.font: font, .foregroundColor: text, .paragraphStyle: paragraph]
     }
-}
-
-private extension NSAppearance {
-    var isDark: Bool { bestMatch(from: [.aqua, .darkAqua]) == .darkAqua }
 }
 
 /// Plain text in a column. Read-only when showing the past.
@@ -98,7 +77,6 @@ struct NoteEditor: NSViewRepresentable {
         textView.font = Style.font
         textView.defaultParagraphStyle = Style.paragraph
         textView.typingAttributes = Style.attributes
-        textView.selectedTextAttributes = [.backgroundColor: Style.selection]
         textView.delegate = context.coordinator
 
         scrollView.documentView = textView
