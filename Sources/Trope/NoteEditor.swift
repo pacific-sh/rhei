@@ -189,25 +189,30 @@ final class ColumnTextView: NSTextView {
         super.setFrameSize(newSize)
     }
 
-    // The header moves the window, so the pointer there is an arrow, not a caret.
+    // The pointer is an arrow, not a caret, in the header (it moves the
+    // window) and, on a past day, in the bottom margin (Back to now sits there).
+
+    /// Bottom strip without a caret: only on a past day, which is read-only.
+    private var footer: CGFloat { isEditable ? 0 : Style.topMargin }
 
     override func resetCursorRects() {
         var rect = visibleRect
         rect.origin.y += Style.header
-        rect.size.height = max(0, rect.height - Style.header)
+        rect.size.height = max(0, rect.height - Style.header - footer)
         addCursorRect(rect, cursor: .iBeam)
     }
 
     override func mouseMoved(with event: NSEvent) {
-        if isInHeader(event) { NSCursor.arrow.set() } else { super.mouseMoved(with: event) }
+        if isOutsideText(event) { NSCursor.arrow.set() } else { super.mouseMoved(with: event) }
     }
 
     override func cursorUpdate(with event: NSEvent) {
-        if isInHeader(event) { NSCursor.arrow.set() } else { super.cursorUpdate(with: event) }
+        if isOutsideText(event) { NSCursor.arrow.set() } else { super.cursorUpdate(with: event) }
     }
 
-    private func isInHeader(_ event: NSEvent) -> Bool {
+    private func isOutsideText(_ event: NSEvent) -> Bool {
         guard let window else { return false }
-        return window.frame.height - event.locationInWindow.y < Style.header
+        let y = event.locationInWindow.y
+        return window.frame.height - y < Style.header || y < footer
     }
 }
