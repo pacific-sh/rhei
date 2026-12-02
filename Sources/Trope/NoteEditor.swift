@@ -11,7 +11,8 @@ enum Style {
     static let lineHeight: CGFloat = fontSize + 8
     /// 80 characters wide.
     static let column: CGFloat = ("0" as NSString).size(withAttributes: [.font: font]).width * 80
-    static let minSideMargin: CGFloat = 32
+    /// Wide enough to keep text clear of the timeline on the right.
+    static let minSideMargin: CGFloat = 40
     static let topMargin: CGFloat = 48
     /// The title bar: moves the window and holds its buttons. Shorter than
     /// the top margin, so text at rest never sits in it.
@@ -208,7 +209,9 @@ final class ColumnTextView: NSTextView {
     private func trimCaret() {
         let letters = ceil(Style.font.ascender - Style.font.descender)
         for caret in subviews where caret is NSTextInsertionIndicator && caret.frame.height > letters {
-            caret.frame = NSRect(x: caret.frame.minX, y: caret.frame.maxY - letters, width: caret.frame.width, height: letters)
+            // The bar is drawn centred on its x; a point to the right keeps it
+            // off the letter before it.
+            caret.frame = NSRect(x: caret.frame.minX + 1, y: caret.frame.maxY - letters, width: caret.frame.width, height: letters)
         }
     }
 

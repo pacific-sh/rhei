@@ -1,7 +1,8 @@
 import SwiftUI
 import TropeCore
 
-/// ⌘F: searches the note and every earlier version of it.
+/// ⌘F: searches the note and every earlier version of it. Type, then ↑↓ and
+/// Return, or click; Esc or a click outside closes it.
 struct SearchPanel: View {
     let model: AppModel
     @FocusState private var focused: Bool
@@ -9,7 +10,7 @@ struct SearchPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            TextField("Search", text: Binding(
+            TextField("Search history", text: Binding(
                 get: { model.query },
                 set: { model.setQuery($0); selection = 0 }
             ))
@@ -40,12 +41,21 @@ struct SearchPanel: View {
                                     .fill(index == selection ? Color.primary.opacity(0.08) : .clear)
                             )
                             .contentShape(Rectangle())
+                            .onHover { if $0 { selection = index } }
                             .onTapGesture { open(index) }
                         }
                     }
                     .padding(6)
                 }
                 .frame(maxHeight: 340)
+            } else if !model.query.trimmingCharacters(in: .whitespaces).isEmpty {
+                Divider()
+                Text("Nothing found")
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
             }
         }
         .frame(width: 540)
@@ -69,9 +79,10 @@ struct SearchPanel: View {
         model.open(model.hits[index])
     }
 
-    /// Nothing for lines in the note now; the day it was written otherwise.
+    /// "now" for lines in the note now; the day it was written otherwise.
     private func date(_ hit: History.Hit) -> String {
-        guard !hit.isCurrent, let first = hit.first else { return "" }
+        if hit.isCurrent { return "now" }
+        guard let first = hit.first else { return "" }
         let date = model.history.versions[first].date
         return Calendar.current.isDate(date, equalTo: .now, toGranularity: .year)
             ? date.formatted(.dateTime.day().month(.abbreviated))

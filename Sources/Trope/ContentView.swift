@@ -4,8 +4,7 @@ struct ContentView: View {
     let model: AppModel
 
     var body: some View {
-        HStack(spacing: 0) {
-            ZStack(alignment: .top) {
+        ZStack(alignment: .top) {
                 // Always alive, so undo and scroll survive a look at the past.
                 NoteEditor(
                     text: model.text,
@@ -25,16 +24,19 @@ struct ContentView: View {
                     )
                 }
 
+        }
+        .overlay(alignment: .top) { EdgeFade(edge: .top) }
+        .overlay(alignment: .bottom) { EdgeFade(edge: .bottom) }
+        .overlay(alignment: .bottom) {
+            if model.viewing != nil {
+                BackToNow { model.show(version: nil) }
+                    .padding(16)
             }
-            // Inside the text column, so the rail's date label stays on top.
-            .overlay(alignment: .top) { EdgeFade(edge: .top) }
-            .overlay(alignment: .bottom) { EdgeFade(edge: .bottom) }
-            .overlay(alignment: .bottom) {
-                if model.viewing != nil {
-                    BackToNow { model.show(version: nil) }
-                        .padding(16)
-                }
-            }
+        }
+        // Over the right edge rather than beside the text, so the text and
+        // search are centred in the window. Above the fades, so its date
+        // label is never faded.
+        .overlay(alignment: .trailing) {
             TimelineRail(model: model)
                 .frame(width: 40)
         }
@@ -49,10 +51,14 @@ struct ContentView: View {
         }
         .overlay(alignment: .top) {
             if model.isSearchOpen {
-                SearchPanel(model: model)
-                    .padding(.top, 40)
-                    .padding(.leading, 20)
-                    .padding(.trailing, 60)
+                ZStack(alignment: .top) {
+                    // A click anywhere else closes search.
+                    Color.black.opacity(0.001)
+                        .onTapGesture { model.escape() }
+                    SearchPanel(model: model)
+                        .padding(.top, 40)
+                        .padding(.horizontal, 20)
+                }
             }
         }
         .background(Color(nsColor: Style.background))

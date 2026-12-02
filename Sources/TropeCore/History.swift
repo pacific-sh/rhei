@@ -1,4 +1,9 @@
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#else
+import Glibc
+#endif
 
 /// One saved state of the note.
 public struct Version: Sendable, Hashable, Identifiable {
@@ -45,6 +50,14 @@ public struct History: Sendable {
     private let dayOfVersion: [Int]
     /// For every line ever saved: the first and last version it was in.
     private let spans: [String: ClosedRange<Int>]
+    /// Every line ever saved, folded for search, most recently seen first.
+    private let index: [Indexed]
+
+    private struct Indexed: Sendable {
+        let text: String
+        let folded: [UInt8]
+        let span: ClosedRange<Int>
+    }
 
     public init(versions unsorted: [Version], calendar: Calendar = .current) {
         // Merge commits can arrive out of order; keep equal dates stable.
@@ -78,6 +91,9 @@ public struct History: Sendable {
         self.days = days
         self.dayOfVersion = dayOfVersion
         self.spans = spans
+        self.index = spans
+            .sorted { ($0.value.upperBound, $0.key) > ($1.value.upperBound, $1.key) }
+            .map { Indexed(text: $0.key, folded: Self.fold($0.key), span: $0.value) }
     }
 
     public func day(ofVersion index: Int) -> Int {
@@ -86,28 +102,38 @@ public struct History: Sendable {
 
     /// Lines matching every word of the query, in the note now and in every
     /// version before. Lines in the note now come first, in note order; then
-    /// the rest, most recently seen first.
+    /// the rest, most recently seen first. Case and accents are ignored.
     public func search(_ query: String, current: String, limit: Int = 80) -> [Hit] {
-        let words = query.split(whereSeparator: \.isWhitespace)
+        let words = query.split(whereSeparator: \.isWhitespace).map { Self.fold(String($0)) }
         guard !words.isEmpty else { return [] }
-        func matches(_ line: String) -> Bool {
-            words.allSatisfy { line.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+        func matches(_ folded: [UInt8]) -> Bool {
+            words.allSatisfy { Self.contains(folded, $0) }
         }
 
         var hits: [Hit] = []
         var seen: Set<String> = []
         for raw in Lines.split(current) {
-            guard let key = Lines.key(raw), matches(key), seen.insert(key).inserted else { continue }
+            guard let key = Lines.key(raw), matches(Self.fold(key)), seen.insert(key).inserted else { continue }
             hits.append(Hit(text: key, first: spans[key]?.lowerBound, isCurrent: true))
         }
-
-        let past = spans
-            .filter { !seen.contains($0.key) && matches($0.key) }
-            .sorted { ($0.value.upperBound, $0.key) > ($1.value.upperBound, $1.key) }
-            .prefix(max(0, limit - hits.count))
-        for (key, span) in past {
-            hits.append(Hit(text: key, first: span.lowerBound, isCurrent: false))
+        for entry in index where hits.count < limit {
+            guard !seen.contains(entry.text), matches(entry.folded) else { continue }
+            hits.append(Hit(text: entry.text, first: entry.span.lowerBound, isCurrent: false))
         }
         return hits
+    }
+
+    private static func fold(_ text: String) -> [UInt8] {
+        Array(text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil).utf8)
+    }
+
+    private static func contains(_ haystack: [UInt8], _ needle: [UInt8]) -> Bool {
+        guard !needle.isEmpty else { return true }
+        guard haystack.count >= needle.count else { return false }
+        return haystack.withUnsafeBytes { h in
+            needle.withUnsafeBytes { n in
+                memmem(h.baseAddress, h.count, n.baseAddress, n.count) != nil
+            }
+        }
     }
 }
