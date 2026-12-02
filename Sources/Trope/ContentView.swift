@@ -25,12 +25,6 @@ struct ContentView: View {
                     )
                 }
 
-                if model.isSearchOpen {
-                    SearchPanel(model: model)
-                        .padding(.top, 40)
-                        .padding(.horizontal, 20)
-                }
-
                 if case .failed(let message) = model.status {
                     Text(message)
                         .font(.system(size: 11))
@@ -43,8 +37,39 @@ struct ContentView: View {
             TimelineRail(model: model)
                 .frame(width: 40)
         }
+        .overlay(alignment: .top) { TopBlur() }
+        .overlay(alignment: .top) {
+            WindowDragArea()
+                .frame(height: 28)
+                .padding(.trailing, 40)
+        }
+        .overlay(alignment: .topLeading) { WindowButtons() }
+        .overlay(alignment: .top) {
+            if model.isSearchOpen {
+                SearchPanel(model: model)
+                    .padding(.top, 40)
+                    .padding(.leading, 20)
+                    .padding(.trailing, 60)
+            }
+        }
         .background(Color(nsColor: .textBackgroundColor))
         .ignoresSafeArea()
         .frame(minWidth: 420, minHeight: 320)
+    }
+}
+
+/// A light blur over text that scrolls up to the top edge, fading out downwards.
+private struct TopBlur: View {
+    var body: some View {
+        Rectangle()
+            .fill(.ultraThinMaterial)
+            .mask(
+                LinearGradient(
+                    stops: [.init(color: .black, location: 0.3), .init(color: .clear, location: 1)],
+                    startPoint: .top, endPoint: .bottom
+                )
+            )
+            .frame(height: 48)
+            .allowsHitTesting(false)
     }
 }

@@ -69,7 +69,6 @@ struct NoteEditor: NSViewRepresentable {
         textView.font = Style.font
         textView.defaultParagraphStyle = Style.paragraph
         textView.typingAttributes = Style.attributes
-        textView.insertionPointColor = .controlAccentColor
         textView.delegate = context.coordinator
 
         scrollView.documentView = textView

@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// Moves the window buttons in from the corner: an empty unified toolbar
-/// makes the title bar taller, and macOS centres the buttons in it.
+/// Hides the title bar and the coloured window buttons; `WindowButtons`
+/// draws grey ones that show on hover.
 struct WindowStyle: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView {
         WindowStyleView()
@@ -14,12 +14,61 @@ struct WindowStyle: NSViewRepresentable {
 private final class WindowStyleView: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        guard let window, window.toolbar == nil else { return }
+        guard let window else { return }
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.styleMask.insert(.fullSizeContentView)
-        window.toolbar = NSToolbar(identifier: "trope")
-        window.toolbarStyle = .unified
         window.titlebarSeparatorStyle = .none
+        window.isMovableByWindowBackground = false
+        for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            window.standardWindowButton(kind)?.isHidden = true
+        }
+    }
+}
+
+/// Close, minimise and full screen as three grey dots in the corner,
+/// visible only while the pointer is over them.
+struct WindowButtons: View {
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            dot { $0.performClose(nil) }
+            dot { $0.miniaturize(nil) }
+            dot { $0.toggleFullScreen(nil) }
+        }
+        .opacity(hovering ? 1 : 0)
+        .animation(.easeOut(duration: 0.15), value: hovering)
+        .padding(EdgeInsets(top: 20, leading: 20, bottom: 20, trailing: 20))
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+    }
+
+    private func dot(_ action: @escaping (NSWindow) -> Void) -> some View {
+        Button {
+            if let window = NSApp.keyWindow ?? NSApp.mainWindow { action(window) }
+        } label: {
+            Circle()
+                .fill(Color(nsColor: .tertiaryLabelColor))
+                .frame(width: 12, height: 12)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// A strip along the top edge that moves the window, since there is no title bar.
+struct WindowDragArea: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        DragView()
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {}
+}
+
+private final class DragView: NSView {
+    override var mouseDownCanMoveWindow: Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.performDrag(with: event)
     }
 }
