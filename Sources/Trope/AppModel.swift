@@ -44,6 +44,9 @@ final class AppModel {
     private var needsSync = false
     private var lastSync = Date.distantPast
     private var started = false
+    /// Nothing is written until the note has been read: saving before that
+    /// would overwrite it with an empty one.
+    private(set) var isLoaded = false
 
     /// How long after the last keystroke a version is committed and synced.
     private let idleBeforeCommit: Duration = .seconds(30)
@@ -57,7 +60,6 @@ final class AppModel {
     func start() async {
         guard !started else { return }
         started = true
-        observeApp()
         do {
             let (text, history) = try await store.run { repository in
                 try repository.prepare()
@@ -65,7 +67,9 @@ final class AppModel {
             }
             self.text = text
             self.history = history
+            isLoaded = true
             editorCommand = EditorCommand(.end)
+            observeApp()
             await sync()
         } catch {
             status = .failed(error.localizedDescription)
@@ -75,7 +79,7 @@ final class AppModel {
 
     /// From the editor, on every change.
     func edited(_ newText: String) {
-        guard newText != text else { return }
+        guard isLoaded, newText != text else { return }
         text = newText
 
         saveTask?.cancel()
@@ -114,6 +118,7 @@ final class AppModel {
     /// Commits the note as a version, merges what other devices saved, and
     /// pushes. Typing never waits on it: edits made meanwhile are merged in.
     func sync() async {
+        guard isLoaded else { return }
         guard !isSyncing else {
             needsSync = true
             return

@@ -10,7 +10,7 @@ struct ContentView: View {
                 NoteEditor(
                     text: model.text,
                     command: model.editorCommand,
-                    isActive: model.viewing == nil,
+                    isActive: model.isLoaded && model.viewing == nil,
                     onChange: model.edited
                 )
                 .opacity(model.viewing == nil ? 1 : 0)
@@ -25,19 +25,21 @@ struct ContentView: View {
                     )
                 }
 
-                if case .failed(let message) = model.status {
-                    Text(message)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.red)
-                        .lineLimit(1)
-                        .padding(8)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                }
             }
             TimelineRail(model: model)
                 .frame(width: 40)
         }
-        .overlay(alignment: .top) { TopBlur() }
+        .overlay(alignment: .top) { EdgeFade(edge: .top) }
+        .overlay(alignment: .bottom) { EdgeFade(edge: .bottom) }
+        .overlay(alignment: .bottomLeading) {
+            if case .failed(let message) = model.status {
+                Text(message)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.red)
+                    .lineLimit(1)
+                    .padding(8)
+            }
+        }
         .overlay(alignment: .top) {
             WindowDragArea()
                 .frame(height: 28)
@@ -58,18 +60,20 @@ struct ContentView: View {
     }
 }
 
-/// A light blur over text that scrolls up to the top edge, fading out downwards.
-private struct TopBlur: View {
+/// Text fades out as it scrolls to the top or bottom edge. As tall as the
+/// editor's margins, so text at rest is never faded.
+private struct EdgeFade: View {
+    let edge: VerticalEdge
+
     var body: some View {
-        Rectangle()
-            .fill(.ultraThinMaterial)
-            .mask(
-                LinearGradient(
-                    stops: [.init(color: .black, location: 0.3), .init(color: .clear, location: 1)],
-                    startPoint: .top, endPoint: .bottom
-                )
-            )
-            .frame(height: 48)
-            .allowsHitTesting(false)
+        let background = Color(nsColor: .textBackgroundColor)
+        LinearGradient(
+            colors: [background, background.opacity(0)],
+            startPoint: edge == .top ? .top : .bottom,
+            endPoint: edge == .top ? .bottom : .top
+        )
+        .frame(height: Style.topMargin)
+        .padding(.trailing, 40)
+        .allowsHitTesting(false)
     }
 }
