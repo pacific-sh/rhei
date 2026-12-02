@@ -7,6 +7,7 @@ struct SearchPanel: View {
     let model: AppModel
     @FocusState private var focused: Bool
     @State private var selection = 0
+    private static let rowHeight: CGFloat = 27
 
     var body: some View {
         VStack(spacing: 0) {
@@ -15,7 +16,7 @@ struct SearchPanel: View {
                 set: { model.setQuery($0); selection = 0 }
             ))
             .textFieldStyle(.plain)
-            .font(.system(size: 13, design: .monospaced))
+            .font(.system(size: 13))
             .focused($focused)
             .onSubmit { open(selection) }
             .onKeyPress(.downArrow) { move(1); return .handled }
@@ -33,9 +34,9 @@ struct SearchPanel: View {
                                 Spacer(minLength: 8)
                                 Text(date(hit)).foregroundStyle(.secondary)
                             }
-                            .font(.system(size: 12, design: .monospaced))
+                            .font(.system(size: 12))
                             .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
+                            .frame(height: Self.rowHeight)
                             .background(
                                 RoundedRectangle(cornerRadius: 6)
                                     .fill(index == selection ? Color.primary.opacity(0.08) : .clear)
@@ -47,11 +48,12 @@ struct SearchPanel: View {
                     }
                     .padding(6)
                 }
-                .frame(maxHeight: 340)
+                // As tall as the results, up to about a dozen rows.
+                .frame(height: min(340, CGFloat(model.hits.count) * Self.rowHeight + 12))
             } else if !model.query.trimmingCharacters(in: .whitespaces).isEmpty {
                 Divider()
                 Text("Nothing found")
-                    .font(.system(size: 12, design: .monospaced))
+                    .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
@@ -80,27 +82,45 @@ struct SearchPanel: View {
     }
 
     /// The line with what matched highlighted. A long line starts near its
-    /// first match, so the match is in view.
+    /// first match, so the match is in view; only what fits in a row is kept.
+    /// Matching runs on the plain string and the result is built in pieces:
+    /// searching inside an AttributedString is far too slow for long lines.
     private func snippet(_ text: String) -> AttributedString {
         let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
         let words = model.query.split(whereSeparator: \.isWhitespace).map(String.init)
-        var line = text
+
+        var start = text.startIndex
+        var prefix = ""
         let first = words.compactMap { text.range(of: $0, options: options) }.min { $0.lowerBound < $1.lowerBound }
         if let first, text.distance(from: text.startIndex, to: first.lowerBound) > 24 {
-            var start = text.index(first.lowerBound, offsetBy: -12)
+            start = text.index(first.lowerBound, offsetBy: -12)
             if let space = text[start..<first.lowerBound].firstIndex(of: " ") {
                 start = text.index(after: space)
             }
-            line = "…" + text[start...]
+            prefix = "…"
         }
-        var result = AttributedString(line)
+        let end = text.index(start, offsetBy: 160, limitedBy: text.endIndex) ?? text.endIndex
+        let shown = text[start..<end]
+
+        var matches: [Range<Substring.Index>] = []
         for word in words {
-            var from = result.startIndex
-            while from < result.endIndex, let match = result[from...].range(of: word, options: options) {
-                result[match].backgroundColor = Color.primary.opacity(0.16)
+            var from = shown.startIndex
+            while from < shown.endIndex, let match = shown.range(of: word, options: options, range: from..<shown.endIndex) {
+                matches.append(match)
                 from = match.upperBound
             }
         }
+
+        var result = AttributedString(prefix)
+        var cursor = shown.startIndex
+        for match in matches.sorted(by: { $0.lowerBound < $1.lowerBound }) where match.lowerBound >= cursor {
+            result += AttributedString(shown[cursor..<match.lowerBound])
+            var marked = AttributedString(shown[match])
+            marked.backgroundColor = Color.primary.opacity(0.16)
+            result += marked
+            cursor = match.upperBound
+        }
+        result += AttributedString(shown[cursor...])
         return result
     }
 
