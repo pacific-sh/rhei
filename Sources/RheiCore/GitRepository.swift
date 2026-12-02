@@ -187,12 +187,10 @@ public struct GitRepository: Sendable {
 }
 
 enum Git {
-    /// Runs git (or another tool, such as gh) and returns its output. Stdin
-    /// and stderr go through files so a large input or a chatty error can
-    /// never deadlock the pipes.
+    /// Runs git and returns its output. Stdin and stderr go through files so
+    /// a large input or a chatty error can never deadlock the pipes.
     static func run(
         _ arguments: [String],
-        executable: String = "/usr/bin/git",
         environment extra: [String: String] = [:],
         input: Data? = nil,
         okStatus: (Int32) -> Bool = { $0 == 0 }
@@ -203,7 +201,7 @@ enum Git {
         defer { try? files.removeItem(at: scratch) }
 
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: executable)
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
         process.arguments = arguments
         var environment = ProcessInfo.processInfo.environment
         environment["GIT_TERMINAL_PROMPT"] = "0"
@@ -236,8 +234,7 @@ enum Git {
         guard okStatus(process.terminationStatus) else {
             let message = (try? String(contentsOf: errorURL, encoding: .utf8)) ?? ""
             let command = arguments.first == "-C" ? Array(arguments.dropFirst(2)) : arguments
-            let tool = URL(fileURLWithPath: executable).lastPathComponent
-            throw GitError(command: ([tool == "git" ? "" : tool] + command).filter { !$0.isEmpty }.joined(separator: " "), output: message.trimmingCharacters(in: .whitespacesAndNewlines))
+            throw GitError(command: command.filter { !$0.isEmpty }.joined(separator: " "), output: message.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         return data
     }
