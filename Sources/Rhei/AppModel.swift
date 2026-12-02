@@ -35,8 +35,10 @@ final class AppModel {
     /// The note as last agreed with the repository; nil when not connected.
     private(set) var baseText: String?
 
+    #if DEBUG
     /// Lets a debug state open Settings, which only a view can do.
     var debugOpenSettings = false
+    #endif
 
     private let folder = NoteFolder(root: AppModel.folderURL())
     private var versions: [Version] = []
@@ -95,7 +97,9 @@ final class AppModel {
         } catch {
             status = .failed(error.localizedDescription)
         }
+        #if DEBUG
         Debug.applyIfRequested(to: self)
+        #endif
     }
 
     /// The first time this version runs on a folder that was a git
@@ -331,10 +335,13 @@ final class AppModel {
 
     private static let loginKey = "githubLogin"
 
-    /// The GitHub token. Runs on a test folder (RHEI_DIR) stay signed out and
-    /// never touch the keychain.
+    /// The GitHub token. Debug runs on a test folder (RHEI_DIR) stay signed
+    /// out and never touch the keychain.
     private static func token() -> String? {
-        ProcessInfo.processInfo.environment["RHEI_DIR"] == nil ? TokenStore.load() : nil
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["RHEI_DIR"] != nil { return nil }
+        #endif
+        return TokenStore.load()
     }
 
     /// Signs in with a code typed on github.com. The repository is picked
@@ -479,12 +486,15 @@ final class AppModel {
     }
 
     private static func folderURL() -> URL {
+        #if DEBUG
         if let path = ProcessInfo.processInfo.environment["RHEI_DIR"] {
             return URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
         }
+        #endif
         return FileManager.default.homeDirectoryForCurrentUser.appending(path: "Rhei")
     }
 
+    #if DEBUG
     // MARK: - Debug
 
     /// For a picture of Settings while connected, without signing in.
@@ -497,4 +507,5 @@ final class AppModel {
         lastSynced = Date.now.addingTimeInterval(-120)
         baseText = text + "x"
     }
+    #endif
 }

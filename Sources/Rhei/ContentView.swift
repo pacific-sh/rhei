@@ -64,7 +64,9 @@ struct ContentView: View {
         .background(Color(nsColor: Style.background))
         .ignoresSafeArea()
         .frame(minWidth: 420, minHeight: 320)
+        #if DEBUG
         .onChange(of: model.debugOpenSettings) { if model.debugOpenSettings { openSettings() } }
+        #endif
     }
 }
 

@@ -44,7 +44,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate()
         Appearance.apply(UserDefaults.standard.string(forKey: Appearance.key) ?? Appearance.system)
+        #if DEBUG
         Debug.applyAppearance()
+        #endif
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

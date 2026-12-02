@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 
 /// For checking the UI without clicking: puts the app in a state and saves
@@ -70,3 +71,4 @@ enum Debug {
         try? bitmap.representation(using: .png, properties: [:])?.write(to: url)
     }
 }
+#endif
