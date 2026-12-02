@@ -25,6 +25,13 @@ struct ContentView: View {
                 }
 
         }
+        // Over the right edge rather than beside the text, so the text and
+        // search are centred in the window.
+        .overlay(alignment: .trailing) {
+            TimelineRail(model: model)
+                .frame(width: 40)
+        }
+        // Text and timeline both fade out at the top and bottom edges.
         .overlay(alignment: .top) { EdgeFade(edge: .top) }
         .overlay(alignment: .bottom) { EdgeFade(edge: .bottom) }
         .overlay(alignment: .bottom) {
@@ -32,13 +39,6 @@ struct ContentView: View {
                 BackToNow { model.show(version: nil) }
                     .padding(16)
             }
-        }
-        // Over the right edge rather than beside the text, so the text and
-        // search are centred in the window. Above the fades, so its date
-        // label is never faded.
-        .overlay(alignment: .trailing) {
-            TimelineRail(model: model)
-                .frame(width: 40)
         }
         .overlay(alignment: .bottomLeading) {
             if case .failed(let message) = model.status {
