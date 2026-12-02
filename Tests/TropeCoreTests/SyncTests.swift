@@ -175,6 +175,7 @@ struct GitHubReadTests {
         let api = GitHubAPI(token: Self.token!)
         let user = try await api.user()
         let repository = try #require(try await api.repository(Self.repo!))
+        #expect(try await api.repositories().contains { $0.fullName == repository.fullName })
         let note = GitHubNote(api: api, repository: repository.fullName, branch: repository.defaultBranch, authorName: user.name ?? user.login, authorEmail: user.email, path: Self.path)
 
         guard case .at(let commit, let etag) = try await note.head(ifNoneMatch: nil) else {
