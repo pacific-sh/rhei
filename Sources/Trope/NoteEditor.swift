@@ -209,9 +209,9 @@ final class ColumnTextView: NSTextView {
     private func trimCaret() {
         let letters = ceil(Style.font.ascender - Style.font.descender)
         for caret in subviews where caret is NSTextInsertionIndicator && caret.frame.height > letters {
-            // The bar is drawn centred on its x; a point to the right keeps it
-            // off the letter before it.
-            caret.frame = NSRect(x: caret.frame.minX + 1, y: caret.frame.maxY - letters, width: caret.frame.width, height: letters)
+            // The bar is drawn centred on its x; nudging it right keeps it
+            // off the letter before it (half a point is enough).
+            caret.frame = NSRect(x: caret.frame.minX + 0.5, y: caret.frame.maxY - letters, width: caret.frame.width, height: letters)
         }
     }
 
