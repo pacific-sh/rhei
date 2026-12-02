@@ -19,12 +19,11 @@ public struct GitError: Error, LocalizedError, Sendable {
 /// Every method blocks while git runs; call them off the main thread.
 public struct GitRepository: Sendable {
     public let root: URL
-    public let fileName: String
-    public var fileURL: URL { root.appending(path: fileName) }
+    private let fileName = "note.txt"
+    private var fileURL: URL { root.appending(path: fileName) }
 
-    public init(root: URL, fileName: String = "note.txt") {
+    public init(root: URL) {
         self.root = root
-        self.fileName = fileName
     }
 
     /// Creates the folder, the repository and the note if they are missing.
