@@ -40,8 +40,7 @@ struct NoteEditor: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let scrollView = NSScrollView()
         scrollView.drawsBackground = false
-        scrollView.hasVerticalScroller = true
-        scrollView.autohidesScrollers = true
+        scrollView.hasVerticalScroller = false
         scrollView.borderType = .noBorder
         // The window has no title bar; the column's own top margin clears the buttons.
         scrollView.automaticallyAdjustsContentInsets = false
