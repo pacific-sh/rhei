@@ -3,10 +3,13 @@ import AppKit
 /// For checking the UI without clicking: puts the app in a state and saves
 /// a picture of the window.
 ///
-///     RHEI_STATE="back:3;search:flat" RHEI_SNAPSHOT=/tmp/shot.png RHEI_SNAPSHOT_EXIT=1 swift run Rhei
+///     RHEI_DIR=/tmp/rhei RHEI_STATE="back:3;search:flat" RHEI_SNAPSHOT=/tmp/shot.png RHEI_SNAPSHOT_EXIT=1 swift run Rhei
 ///
 /// States, separated by `;`: `back:N` (N days before the last), `search:QUERY`,
-/// `open:QUERY` (open the first older line matching), `type:TEXT` (append to the note).
+/// `open:QUERY` (open the first older line matching), `type:TEXT` (append to
+/// the note), `settings`, `connected` (Settings as if signed in) and
+/// `quitafter:SECONDS`. The picture is taken after `RHEI_SNAPSHOT_DELAY`
+/// seconds, 1.5 by default.
 @MainActor
 enum Debug {
     /// `RHEI_APPEARANCE=dark` or `light`: overrides the system appearance.
