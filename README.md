@@ -19,7 +19,7 @@ A plain-text note, a timeline, search, and sync.
 scripts/build-app.sh && open build/Trope.app
 ```
 
-`swift test` runs the tests.
+`swift test` runs the tests. The icon is drawn in `Resources/icon-source.png`; `swift scripts/make-icon.swift` turns it into `Resources/AppIcon.icns`.
 
 ## Import from Obsidian
 
