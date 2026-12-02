@@ -96,8 +96,9 @@ public actor Syncer {
                 try settle(commit: commit, blob: file?.blob, text: file?.text ?? "", etag: etag)
                 return Outcome(text: localText, added: [])
             }
-            let history = try await download(after: nil)
-            try folder.writeHistory(history)
+            // The repository's history joins this device's, so switching
+            // repositories never loses what was here.
+            let history = try folder.appendHistory(try await download(after: nil))
             try settle(commit: commit, blob: file?.blob, text: file?.text ?? "", etag: etag)
             return Outcome(text: file?.text ?? "", added: [], replacedHistory: history)
         }
@@ -105,9 +106,14 @@ public actor Syncer {
 
     /// Nil when nothing new arrived.
     public func pull(localText: String) async throws -> Outcome? {
-        guard case .at(let commit, let etag) = try await remote.head(ifNoneMatch: state.etag) else { return nil }
+        guard case .at(let commit, let etag) = try await remote.head(ifNoneMatch: state.etag) else {
+            state.lastSynced = .now
+            try folder.writeState(state)
+            return nil
+        }
         guard commit != state.baseCommit else {
             state.etag = etag
+            state.lastSynced = .now
             try folder.writeState(state)
             return nil
         }
@@ -138,6 +144,7 @@ public actor Syncer {
     }
 
     private func settle(commit: String, blob: String?, text: String, etag: String?) throws {
+        state.lastSynced = .now
         state.baseCommit = commit
         state.baseBlob = blob
         state.baseText = text

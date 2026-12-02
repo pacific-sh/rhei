@@ -23,12 +23,15 @@ public struct GitHubAPI: Sendable {
         public var email: String { "\(id)+\(login)@users.noreply.github.com" }
     }
 
-    public struct Repository: Decodable, Sendable {
+    public struct Repository: Decodable, Sendable, Hashable, Identifiable {
         public let fullName: String
         public let defaultBranch: String
+        public let isPrivate: Bool
+        public var id: String { fullName }
         enum CodingKeys: String, CodingKey {
             case fullName = "full_name"
             case defaultBranch = "default_branch"
+            case isPrivate = "private"
         }
     }
 
@@ -40,6 +43,11 @@ public struct GitHubAPI: Sendable {
     public func repository(_ fullName: String) async throws -> Repository? {
         let (data, response) = try await send("GET", "/repos/\(fullName)", allow: [404])
         return response.statusCode == 404 ? nil : try decode(Repository.self, from: data)
+    }
+
+    /// Repositories the signed-in user owns, most recently updated first.
+    public func repositories() async throws -> [Repository] {
+        try decode([Repository].self, from: try await send("GET", "/user/repos?affiliation=owner&sort=updated&per_page=100").data)
     }
 
     public func createPrivateRepository(_ name: String) async throws -> Repository {

@@ -52,6 +52,8 @@ enum Debug {
             }
         case "settings":
             model.debugOpenSettings = true
+        case "connected":
+            model.debugPretendConnected()
         case "type":
             model.edited(model.text + argument.replacingOccurrences(of: "\\n", with: "\n"))
         default:

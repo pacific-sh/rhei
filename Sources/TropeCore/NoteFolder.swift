@@ -105,6 +105,8 @@ public struct SyncState: Codable, Sendable, Equatable {
     public var baseText: String
     /// Lets an unchanged repository answer "not modified" for free.
     public var etag: String?
+    /// When this device last finished a pull or push.
+    public var lastSynced: Date?
     /// Who commits from this device.
     public var authorName: String
     public var authorEmail: String
