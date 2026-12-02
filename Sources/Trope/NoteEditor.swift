@@ -98,6 +98,8 @@ struct NoteEditor: NSViewRepresentable {
         textView.font = Style.font
         textView.defaultParagraphStyle = Style.paragraph
         textView.typingAttributes = Style.attributes
+        // The caret in the text colour, not the accent blue.
+        textView.insertionPointColor = Style.text
         textView.selectedTextAttributes = [.backgroundColor: Style.selection]
         textView.delegate = context.coordinator
 
@@ -187,6 +189,18 @@ final class ColumnTextView: NSTextView {
             container.size = NSSize(width: width, height: .greatestFiniteMagnitude)
         }
         super.setFrameSize(newSize)
+    }
+
+    // The caret covers the letters only. Lines are taller than the font
+    // (Left's spacing), and the extra height sits above the letters, so the
+    // system caret would stick up past them.
+
+    override func drawInsertionPoint(in rect: NSRect, color: NSColor, turnedOn flag: Bool) {
+        let letters = ceil(Style.font.ascender - Style.font.descender)
+        var caret = rect
+        caret.origin.y = rect.maxY - letters
+        caret.size = NSSize(width: 2, height: letters)
+        super.drawInsertionPoint(in: caret, color: color, turnedOn: flag)
     }
 
     // The pointer is an arrow, not a caret, in the header (it moves the
