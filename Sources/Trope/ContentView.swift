@@ -29,9 +29,9 @@ struct ContentView: View {
             // Inside the text column, so the rail's date label stays on top.
             .overlay(alignment: .top) { EdgeFade(edge: .top) }
             .overlay(alignment: .bottom) { EdgeFade(edge: .bottom) }
-            .overlay(alignment: .bottomTrailing) {
-                if model.viewing != nil {
-                    BackToNow { model.show(version: nil) }
+            .overlay(alignment: .bottom) {
+                if let version = model.viewing {
+                    BackToNow(date: model.history.versions[version].date) { model.show(version: nil) }
                         .padding(16)
                 }
             }
@@ -78,18 +78,28 @@ private struct EdgeFade: View {
     }
 }
 
-/// A quiet way back from a past day to the note as it is now (Esc does the same).
+/// On a past day: which day it is, and a way back to the note as it is now
+/// (Esc does the same).
 private struct BackToNow: View {
+    let date: Date
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            Text("back to now")
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(hovering ? Color(nsColor: Style.text) : Color(nsColor: .tertiaryLabelColor))
+            HStack(spacing: 8) {
+                Text(date, format: .dateTime.weekday(.abbreviated).day().month(.abbreviated).year())
+                Image(systemName: "xmark").font(.system(size: 9, weight: .semibold))
+            }
+            .font(.system(size: 11, design: .monospaced))
+            .foregroundStyle(Color(nsColor: hovering ? Style.text : .secondaryLabelColor))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(Capsule().fill(Color(nsColor: Style.panel)))
+            .overlay(Capsule().strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5))
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+        .help("Back to now (Esc)")
     }
 }
