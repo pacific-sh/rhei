@@ -7,7 +7,7 @@ A plain-text note, a timeline, search, and sync.
 - **Search.** `⌘F` searches the note and every earlier version of it. Click a result to open it.
 - **Sync.** The note is `note.txt` in `~/Trope`, written as you type; `.trope/` beside it keeps every version (for the timeline and search) and where sync stands. In **Settings (`⌘,`)**: log in with a code typed on github.com, then pick a repository from your list or create a private one; the status shows when it last synced, whether changes are waiting, and has **Sync Now**. An empty repository gets this note and its history; otherwise the repository's note replaces this one.
   - **Push** — a version is saved and sent at launch, on quit, on `⌘S`, and every 3 hours while open (changeable in Settings). Not on every pause or app switch.
-  - **Pull** — while Trope is in front it looks for changes from other devices every minute and whenever you come back to it. Looking costs nothing when there are none; pulling never commits.
+  - **Pull** — while Trope is in front it looks for changes from other devices every 10 minutes and whenever you come back to it. Looking costs nothing when there are none; pulling never commits.
   - **Merging** — line by line against the last version both devices agreed on: lines added anywhere are kept, a line deleted on one device and untouched on the other is deleted, and if both changed the same line differently both versions stay.
   - Everything goes through the GitHub REST API, the same code on the Mac and the iPhone. A Mac that kept its notes in git sends that history once with git on first connect.
 

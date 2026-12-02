@@ -74,7 +74,7 @@ final class AppModel {
     /// While Trope is in front, how often it looks for changes from other
     /// devices. Looking costs nothing when there are none, and pulling never
     /// commits.
-    private static let pullEvery: Duration = .seconds(60)
+    private static let pullEvery: Duration = .seconds(10 * 60)
 
     var viewingDay: Int? {
         viewing.map(history.day(ofVersion:))
