@@ -30,6 +30,7 @@ struct TimelineRail: View {
                         // now stay visible when scrolled to the ends.
                         .padding(.vertical, 36)
                         .frame(maxWidth: .infinity, minHeight: outer.size.height)
+                        .background(NoBounce())
                 }
                 // Lets the date label reach out over the note.
                 .scrollClipDisabled()

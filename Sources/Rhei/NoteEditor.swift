@@ -71,6 +71,9 @@ struct NoteEditor: NSViewRepresentable {
         let scrollView = NSScrollView()
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = false
+        // Stops dead at the top and bottom, no rubber band.
+        scrollView.verticalScrollElasticity = .none
+        scrollView.horizontalScrollElasticity = .none
         scrollView.borderType = .noBorder
         // The window has no title bar; the column's own top margin clears the buttons.
         scrollView.automaticallyAdjustsContentInsets = false

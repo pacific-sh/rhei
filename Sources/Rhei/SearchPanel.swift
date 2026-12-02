@@ -47,6 +47,7 @@ struct SearchPanel: View {
                         }
                     }
                     .padding(6)
+                    .background(NoBounce())
                 }
                 // As tall as the results, up to about a dozen rows.
                 .frame(height: min(400, CGFloat(model.hits.count) * Self.rowHeight + 12))
