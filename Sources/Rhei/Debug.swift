@@ -11,11 +11,9 @@ import AppKit
 enum Debug {
     /// `RHEI_APPEARANCE=dark` or `light`: overrides the system appearance.
     static func applyAppearance() {
-        switch ProcessInfo.processInfo.environment["RHEI_APPEARANCE"] {
-        case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
-        case "light": NSApp.appearance = NSAppearance(named: .aqua)
-        default: break
-        }
+        guard let value = ProcessInfo.processInfo.environment["RHEI_APPEARANCE"],
+              value == Appearance.dark || value == Appearance.light else { return }
+        Appearance.apply(value)
     }
 
     static func applyIfRequested(to model: AppModel) {
