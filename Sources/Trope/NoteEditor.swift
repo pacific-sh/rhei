@@ -191,16 +191,25 @@ final class ColumnTextView: NSTextView {
         super.setFrameSize(newSize)
     }
 
-    // The caret covers the letters only. Lines are taller than the font
-    // (Left's spacing), and the extra height sits above the letters, so the
-    // system caret would stick up past them.
+    // The system caret spans the whole line, and lines are taller than the
+    // font (Left's spacing, added above the letters), so it sticks up past
+    // them. Keep the system caret, trimmed to the letters.
 
-    override func drawInsertionPoint(in rect: NSRect, color: NSColor, turnedOn flag: Bool) {
+    override func updateInsertionPointStateAndRestartTimer(_ restartFlag: Bool) {
+        super.updateInsertionPointStateAndRestartTimer(restartFlag)
+        trimCaret()
+    }
+
+    override func didAddSubview(_ subview: NSView) {
+        super.didAddSubview(subview)
+        trimCaret()
+    }
+
+    private func trimCaret() {
         let letters = ceil(Style.font.ascender - Style.font.descender)
-        var caret = rect
-        caret.origin.y = rect.maxY - letters
-        caret.size = NSSize(width: 2, height: letters)
-        super.drawInsertionPoint(in: caret, color: color, turnedOn: flag)
+        for caret in subviews where caret is NSTextInsertionIndicator && caret.frame.height > letters {
+            caret.frame = NSRect(x: caret.frame.minX, y: caret.frame.maxY - letters, width: caret.frame.width, height: letters)
+        }
     }
 
     // The pointer is an arrow, not a caret, in the header (it moves the
