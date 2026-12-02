@@ -47,6 +47,8 @@ final class AppModel {
     /// Nothing is written until the note has been read: saving before that
     /// would overwrite it with an empty one.
     private(set) var isLoaded = false
+    /// The repository the note syncs to, or nil while it stays on this Mac.
+    private(set) var remote: String?
 
     /// How long after the last keystroke a version is committed and synced.
     private let idleBeforeCommit: Duration = .seconds(30)
@@ -61,12 +63,13 @@ final class AppModel {
         guard !started else { return }
         started = true
         do {
-            let (text, history) = try await store.run { repository in
+            let (text, history, remote) = try await store.run { repository in
                 try repository.prepare()
-                return (try repository.read(), History(versions: try repository.versions()))
+                return (try repository.read(), History(versions: try repository.versions()), repository.remoteURL)
             }
             self.text = text
             self.history = history
+            self.remote = remote
             isLoaded = true
             editorCommand = EditorCommand(.end)
             observeApp()
@@ -251,6 +254,68 @@ final class AppModel {
                 pastCommand = EditorCommand(.select(NSRange(range, in: past)))
             }
         }
+    }
+
+    // MARK: - GitHub
+
+    /// Asks for a repository and syncs the note to it from now on. With gh
+    /// signed in, a name is enough and a missing repository is created
+    /// private; otherwise it takes any git address.
+    func connectGitHub() {
+        let github = GitHub.find()
+        let login = github?.login()
+        let alert = NSAlert()
+        alert.messageText = "Sync with GitHub"
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 22))
+        if let login {
+            alert.informativeText = "Notes go to a private repository under \(login). It is created if it doesn't exist."
+            field.stringValue = "\(login)/notes"
+        } else {
+            alert.informativeText = "Paste the address of an empty repository, such as git@github.com:you/notes.git."
+            field.placeholderString = "git@github.com:you/notes.git"
+        }
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Connect")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let input = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !input.isEmpty else { return }
+
+        let text = self.text
+        Task {
+            do {
+                let url = try await store.run { repository -> String in
+                    let isAddress = input.contains(":") || input.hasPrefix("/")
+                    let url: String
+                    if !isAddress, let github, login != nil {
+                        url = try github.privateRepository(input)
+                    } else {
+                        url = input
+                    }
+                    try repository.write(text)
+                    try repository.commit()
+                    try repository.connect(to: url)
+                    return url
+                }
+                remote = url
+                await sync()
+                let done = NSAlert()
+                done.messageText = "Synced with \(GitHub.displayName(of: url))"
+                done.informativeText = "The note and its whole history are there now, and every save goes there too."
+                done.runModal()
+            } catch {
+                let failed = NSAlert(error: error)
+                failed.messageText = "Couldn't connect to GitHub"
+                failed.informativeText = error.localizedDescription
+                failed.runModal()
+            }
+        }
+    }
+
+    func openOnGitHub() {
+        guard let remote, let url = GitHub.webURL(of: remote) else { return }
+        NSWorkspace.shared.open(url)
     }
 
     // MARK: - Folder

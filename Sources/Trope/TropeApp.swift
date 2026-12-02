@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TropeCore
 
 @main
 struct TropeApp: App {
@@ -16,7 +17,13 @@ struct TropeApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 860, height: 720)
         .commands {
-            CommandGroup(replacing: .newItem) {}
+            CommandGroup(replacing: .newItem) {
+                if let remote = model.remote {
+                    Button("Open \(GitHub.displayName(of: remote)) on GitHub") { model.openOnGitHub() }
+                } else {
+                    Button("Sync with GitHub…") { model.connectGitHub() }
+                }
+            }
             CommandGroup(replacing: .saveItem) {
                 Button("Save") { model.saveNow() }
                     .keyboardShortcut("s")

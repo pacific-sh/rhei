@@ -57,6 +57,32 @@ struct GitRepositoryTests {
         #expect(try mac.read() == merged)
     }
 
+    @Test("connecting a repository sends it the whole history") func connectingSendsHistory() throws {
+        let remote = scratch.appending(path: "remote.git")
+        try FileManager.default.createDirectory(at: remote, withIntermediateDirectories: true)
+        _ = try Git.run(["-C", remote.path, "init", "-q", "--bare", "-b", "main"])
+
+        let mac = GitRepository(root: scratch.appending(path: "mac"))
+        try mac.prepare()
+        for line in ["santander", "santander\nwrite more!"] {
+            try mac.write(line)
+            try mac.commit()
+        }
+        #expect(mac.remoteURL == nil)
+        try mac.connect(to: remote.path)
+        #expect(mac.remoteURL == remote.path)
+
+        let log = try Git.run(["-C", remote.path, "log", "--format=%s", "main"])
+        #expect(String(decoding: log, as: UTF8.self).split(separator: "\n").count == 3)
+    }
+
+    @Test("GitHub addresses read as owner/repo") func githubNames() {
+        #expect(GitHub.displayName(of: "git@github.com:esafev/notes.git") == "esafev/notes")
+        #expect(GitHub.displayName(of: "https://github.com/esafev/notes") == "esafev/notes")
+        #expect(GitHub.displayName(of: "/tmp/remote.git") == "/tmp/remote.git")
+        #expect(GitHub.webURL(of: "git@github.com:esafev/notes.git")?.absoluteString == "https://github.com/esafev/notes")
+    }
+
     @Test("editing during a sync merges instead of overwriting") func editingDuringASyncMergesInstead() throws {
         let merged = try GitRepository.merge(
             base: "a\nb\n",

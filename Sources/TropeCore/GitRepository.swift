@@ -67,7 +67,23 @@ public struct GitRepository: Sendable {
     }
 
     public var hasRemote: Bool {
-        (try? git("remote", "get-url", "origin")) != nil
+        remoteURL != nil
+    }
+
+    /// Where the note syncs to, or nil when it stays on this Mac.
+    public var remoteURL: String? {
+        (try? git("remote", "get-url", "origin"))?.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Syncs the note to a repository from now on, and sends it the whole
+    /// history. Whatever the repository already holds is merged in.
+    public func connect(to url: String) throws {
+        if hasRemote {
+            try git("remote", "set-url", "origin", url)
+        } else {
+            try git("remote", "add", "origin", url)
+        }
+        try sync()
     }
 
     /// Brings in what other devices saved, then sends ours.
@@ -157,16 +173,22 @@ public struct GitRepository: Sendable {
 }
 
 enum Git {
-    /// Runs git and returns its output. Stdin and stderr go through files so
-    /// a large input or a chatty error can never deadlock the pipes.
-    static func run(_ arguments: [String], input: Data? = nil, okStatus: (Int32) -> Bool = { $0 == 0 }) throws -> Data {
+    /// Runs git (or another tool, such as gh) and returns its output. Stdin
+    /// and stderr go through files so a large input or a chatty error can
+    /// never deadlock the pipes.
+    static func run(
+        _ arguments: [String],
+        executable: String = "/usr/bin/git",
+        input: Data? = nil,
+        okStatus: (Int32) -> Bool = { $0 == 0 }
+    ) throws -> Data {
         let files = FileManager.default
         let scratch = files.temporaryDirectory.appending(path: "trope-git-\(UUID().uuidString)")
         try files.createDirectory(at: scratch, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: scratch) }
 
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
         var environment = ProcessInfo.processInfo.environment
         environment["GIT_TERMINAL_PROMPT"] = "0"
@@ -198,7 +220,8 @@ enum Git {
         guard okStatus(process.terminationStatus) else {
             let message = (try? String(contentsOf: errorURL, encoding: .utf8)) ?? ""
             let command = arguments.first == "-C" ? Array(arguments.dropFirst(2)) : arguments
-            throw GitError(command: command.joined(separator: " "), output: message.trimmingCharacters(in: .whitespacesAndNewlines))
+            let tool = URL(fileURLWithPath: executable).lastPathComponent
+            throw GitError(command: ([tool == "git" ? "" : tool] + command).filter { !$0.isEmpty }.joined(separator: " "), output: message.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         return data
     }
