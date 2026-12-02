@@ -1,6 +1,22 @@
 import AppKit
 import SwiftUI
 
+/// Something an editor should do once: put the cursor somewhere, or take focus.
+struct EditorCommand: Equatable {
+    enum Action: Equatable {
+        case end
+        case select(NSRange)
+        case focus
+    }
+
+    let id = UUID()
+    let action: Action
+
+    init(_ action: Action) {
+        self.action = action
+    }
+}
+
 /// Plain text in a column. Read-only when showing the past.
 struct NoteEditor: NSViewRepresentable {
     let text: String

@@ -2,22 +2,6 @@ import AppKit
 import Observation
 import RheiCore
 
-/// Something an editor should do once: put the cursor somewhere, or take focus.
-struct EditorCommand: Equatable {
-    enum Action: Equatable {
-        case end
-        case select(NSRange)
-        case focus
-    }
-
-    let id = UUID()
-    let action: Action
-
-    init(_ action: Action) {
-        self.action = action
-    }
-}
-
 @MainActor @Observable
 final class AppModel {
     enum Status: Equatable {
