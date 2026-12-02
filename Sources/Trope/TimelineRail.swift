@@ -26,9 +26,9 @@ struct TimelineRail: View {
                         .opacity(visible ? 1 : 0)
                         .animation(.easeOut(duration: 0.15), value: visible)
                         .overlay { pointer(items) }
-                        // Clear of the edge fades, so the first day and now
-                        // are fully visible when scrolled to the ends.
-                        .padding(.vertical, Style.topMargin + 16)
+                        // Mostly clear of the edge fades, so the first day and
+                        // now stay visible when scrolled to the ends.
+                        .padding(.vertical, 36)
                         .frame(maxWidth: .infinity, minHeight: outer.size.height)
                 }
                 // Lets the date label reach out over the note.
