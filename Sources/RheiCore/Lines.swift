@@ -11,12 +11,10 @@ public enum Lines {
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    /// Every line, blank ones included, in order.
     public static func split(_ text: String) -> [Substring] {
         text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
     }
 
-    /// The identities of every non-blank line.
     public static func keys(_ text: String) -> Set<String> {
         Set(split(text).compactMap(key))
     }

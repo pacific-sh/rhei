@@ -18,7 +18,6 @@ public struct GitHubNote: NoteRemote {
         self.path = path
     }
 
-    /// For a device that already connected.
     public init(api: GitHubAPI, state: SyncState) {
         self.init(api: api, repository: state.repository, branch: state.branch, authorName: state.authorName, authorEmail: state.authorEmail)
     }

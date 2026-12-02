@@ -8,7 +8,6 @@ enum Style {
     static let font = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
     /// Left's line height: the font size plus 8.
     static let lineHeight: CGFloat = fontSize + 8
-    /// 80 characters wide.
     static let column: CGFloat = ("0" as NSString).size(withAttributes: [.font: font]).width * 80
     /// Wide enough to keep text clear of the timeline on the right.
     static let minSideMargin: CGFloat = 40

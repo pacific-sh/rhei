@@ -9,11 +9,12 @@ public struct GitError: Error, LocalizedError, Sendable {
     }
 }
 
-/// The notes folder: one plain-text file in a git repository.
+/// The notes folder as earlier versions kept it: one plain-text file in a
+/// git repository, a commit for every version. The app now only reads those
+/// commits as history and sends them to an empty GitHub repository.
 ///
-/// Every commit is a version on the timeline. The file merges as a union
-/// (`.gitattributes`), so when two devices add lines at the same spot,
-/// both lines survive instead of conflicting.
+/// The file merges as a union (`.gitattributes`), so when two devices add
+/// lines at the same spot, both lines survive instead of conflicting.
 ///
 /// Every method blocks while git runs; call them off the main thread.
 public struct GitRepository: Sendable {

@@ -9,8 +9,7 @@ let package = Package(
         .library(name: "RheiCore", targets: ["RheiCore"]),
     ],
     targets: [
-        // Platform-independent: the note's history, search, and (on macOS) git.
-        // The iOS app will reuse it.
+        // The note, its history and search, and sync. The iOS app will reuse it.
         .target(name: "RheiCore"),
         // The macOS app.
         .executableTarget(name: "Rhei", dependencies: ["RheiCore"]),

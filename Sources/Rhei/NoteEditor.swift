@@ -32,7 +32,6 @@ struct NoteEditor: NSViewRepresentable {
         let scrollView = NSScrollView()
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = false
-        // Stops dead at the top and bottom, no rubber band.
         scrollView.verticalScrollElasticity = .none
         scrollView.horizontalScrollElasticity = .none
         scrollView.borderType = .noBorder
@@ -63,7 +62,6 @@ struct NoteEditor: NSViewRepresentable {
         textView.font = Style.font
         textView.defaultParagraphStyle = Style.paragraph
         textView.typingAttributes = Style.attributes
-        // The caret in the text colour, not the accent blue.
         textView.insertionPointColor = Style.text
         textView.selectedTextAttributes = [.backgroundColor: Style.selection]
         textView.delegate = context.coordinator

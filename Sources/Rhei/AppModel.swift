@@ -297,7 +297,6 @@ final class AppModel {
 
     // MARK: - Search
 
-    /// Opens search with an empty field.
     func openSearch() {
         setQuery("")
         isSearchOpen = true

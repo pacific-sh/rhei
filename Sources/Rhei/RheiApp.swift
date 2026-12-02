@@ -72,7 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-/// View → Appearance: follow the system, or keep Rhei light or dark.
+/// Follow the system, or keep Rhei light or dark.
 @MainActor
 enum Appearance {
     static let key = "appearance"
