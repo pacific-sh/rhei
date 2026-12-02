@@ -22,7 +22,7 @@ private final class WindowStyleView: NSView {
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.styleMask.insert(.fullSizeContentView)
-        window.toolbar = NSToolbar(identifier: "trope")
+        window.toolbar = NSToolbar(identifier: "rhei")
         window.toolbarStyle = .unifiedCompact
         window.titlebarSeparatorStyle = .none
         window.backgroundColor = Style.background

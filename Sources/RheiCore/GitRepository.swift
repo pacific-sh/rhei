@@ -43,7 +43,7 @@ public struct GitRepository: Sendable {
         }
         if (try? git("rev-parse", "--verify", "--quiet", "HEAD")) == nil {
             try git("add", "--", fileName, ".gitattributes")
-            try git(identity + ["commit", "-q", "--no-verify", "--allow-empty", "-m", "trope: start"])
+            try git(identity + ["commit", "-q", "--no-verify", "--allow-empty", "-m", "rhei: start"])
         }
     }
 
@@ -62,7 +62,7 @@ public struct GitRepository: Sendable {
         try git("add", "--", fileName)
         // `diff --quiet` exits 1 when something is staged.
         if (try? git("diff", "--cached", "--quiet")) != nil { return false }
-        try git(identity + ["commit", "-q", "--no-verify", "-m", "trope: \(Self.stamp(date))"])
+        try git(identity + ["commit", "-q", "--no-verify", "-m", "rhei: \(Self.stamp(date))"])
         return true
     }
 
@@ -149,7 +149,7 @@ public struct GitRepository: Sendable {
 
     /// Three-way merge of the note's text, keeping both sides where they clash.
     public static func merge(base: String, ours: String, theirs: String) throws -> String {
-        let scratch = FileManager.default.temporaryDirectory.appending(path: "trope-merge-\(UUID().uuidString)")
+        let scratch = FileManager.default.temporaryDirectory.appending(path: "rhei-merge-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: scratch) }
         let oursURL = scratch.appending(path: "ours"), baseURL = scratch.appending(path: "base"), theirsURL = scratch.appending(path: "theirs")
@@ -165,7 +165,7 @@ public struct GitRepository: Sendable {
 
     /// Commits work even where git has no user configured.
     private var identity: [String] {
-        (try? git("config", "user.email")) == nil ? ["-c", "user.name=Trope", "-c", "user.email=trope@localhost"] : []
+        (try? git("config", "user.email")) == nil ? ["-c", "user.name=Rhei", "-c", "user.email=rhei@localhost"] : []
     }
 
     @discardableResult
@@ -199,7 +199,7 @@ enum Git {
         okStatus: (Int32) -> Bool = { $0 == 0 }
     ) throws -> Data {
         let files = FileManager.default
-        let scratch = files.temporaryDirectory.appending(path: "trope-git-\(UUID().uuidString)")
+        let scratch = files.temporaryDirectory.appending(path: "rhei-git-\(UUID().uuidString)")
         try files.createDirectory(at: scratch, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: scratch) }
 
@@ -248,7 +248,7 @@ enum Git {
 /// waits on git and two operations never race on the repository.
 public final class NoteStore: Sendable {
     public let repository: GitRepository
-    private let queue = DispatchQueue(label: "trope.store")
+    private let queue = DispatchQueue(label: "rhei.store")
 
     public init(repository: GitRepository) {
         self.repository = repository

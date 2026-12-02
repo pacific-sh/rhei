@@ -1,9 +1,9 @@
 import Foundation
 
-/// Where a device keeps the note: `note.txt`, plus `.trope/` with every
+/// Where a device keeps the note: `note.txt`, plus `.rhei/` with every
 /// version for the timeline and search, and where sync stands.
 ///
-/// The same layout on the Mac (`~/Trope`) and the iPhone (the app's
+/// The same layout on the Mac (`~/Rhei`) and the iPhone (the app's
 /// documents), so both run the same sync code.
 public struct NoteFolder: Sendable {
     public let root: URL
@@ -13,20 +13,25 @@ public struct NoteFolder: Sendable {
     }
 
     public var noteURL: URL { root.appending(path: "note.txt") }
-    private var metaURL: URL { root.appending(path: ".trope") }
+    private var metaURL: URL { root.appending(path: ".rhei") }
     private var historyURL: URL { metaURL.appending(path: "history.json") }
     private var stateURL: URL { metaURL.appending(path: "sync.json") }
 
     /// A new folder starts with `welcome` as its note.
     public func prepare() throws {
         let files = FileManager.default
+        // Under the app's first name, Trope, this was `.trope`.
+        let earlier = root.appending(path: ".trope")
+        if !files.fileExists(atPath: metaURL.path), files.fileExists(atPath: earlier.path) {
+            try files.moveItem(at: earlier, to: metaURL)
+        }
         try files.createDirectory(at: metaURL, withIntermediateDirectories: true)
         if !files.fileExists(atPath: noteURL.path) {
             try Data(Self.welcome.utf8).write(to: noteURL)
         }
     }
 
-    /// The first note: how Trope works, in the same short lines it is for.
+    /// The first note: how Rhei works, in the same short lines it is for.
     public static let welcome = """
     No one steps in the same river twice. This note is the river.
 
@@ -137,7 +142,7 @@ public struct SyncState: Codable, Sendable, Equatable {
     public var authorEmail: String
 
     public init(
-        repository: String, branch: String, authorName: String = "Trope", authorEmail: String = "trope@localhost",
+        repository: String, branch: String, authorName: String = "Rhei", authorEmail: String = "rhei@localhost",
         baseCommit: String? = nil, baseBlob: String? = nil, baseText: String = "", etag: String? = nil
     ) {
         self.repository = repository

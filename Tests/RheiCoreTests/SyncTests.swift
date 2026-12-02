@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import TropeCore
+@testable import RheiCore
 
 struct LineMergeTests {
     @Test("lines added on both devices are both kept") func bothAdditionsKept() {
@@ -80,7 +80,7 @@ actor FakeRemote: NoteRemote {
 }
 
 struct SyncerTests {
-    let scratch = FileManager.default.temporaryDirectory.appending(path: "trope-sync-\(UUID().uuidString)")
+    let scratch = FileManager.default.temporaryDirectory.appending(path: "rhei-sync-\(UUID().uuidString)")
 
     func device(_ name: String, remote: FakeRemote) throws -> (NoteFolder, Syncer) {
         let folder = NoteFolder(root: scratch.appending(path: name))
@@ -166,11 +166,11 @@ struct SyncerTests {
 }
 
 /// Reads a real repository through the GitHub API. Runs only with
-/// TROPE_GITHUB_TOKEN and TROPE_GITHUB_REPO set; never writes.
+/// RHEI_GITHUB_TOKEN and RHEI_GITHUB_REPO set; never writes.
 struct GitHubReadTests {
-    static let token = ProcessInfo.processInfo.environment["TROPE_GITHUB_TOKEN"]
-    static let repo = ProcessInfo.processInfo.environment["TROPE_GITHUB_REPO"]
-    static let path = ProcessInfo.processInfo.environment["TROPE_GITHUB_PATH"] ?? "note.txt"
+    static let token = ProcessInfo.processInfo.environment["RHEI_GITHUB_TOKEN"]
+    static let repo = ProcessInfo.processInfo.environment["RHEI_GITHUB_REPO"]
+    static let path = ProcessInfo.processInfo.environment["RHEI_GITHUB_PATH"] ?? "note.txt"
 
     @Test("reads the head, the note and its commits", .enabled(if: token != nil && repo != nil))
     func readsRepository() async throws {

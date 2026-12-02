@@ -1,6 +1,6 @@
 import AppKit
 import Observation
-import TropeCore
+import RheiCore
 
 /// Something an editor should do once: put the cursor somewhere, or take focus.
 struct EditorCommand: Equatable {
@@ -67,11 +67,11 @@ final class AppModel {
     }
 
     /// Versions are saved and pushed at launch, on quit, on ⌘S, and every
-    /// this many hours while Trope is open (Settings). Typing only writes the
+    /// this many hours while Rhei is open (Settings). Typing only writes the
     /// file, so nothing is lost in between.
     static let intervalKey = "syncIntervalHours"
     static let defaultInterval = 3
-    /// While Trope is in front, how often it looks for changes from other
+    /// While Rhei is in front, how often it looks for changes from other
     /// devices. Looking costs nothing when there are none, and pulling never
     /// commits.
     private static let pullEvery: Duration = .seconds(10 * 60)
@@ -269,7 +269,7 @@ final class AppModel {
                 if self.isLoaded { try? self.folder.writeNote(self.text) }
             }
         }
-        // Coming back to Trope: look for what other devices pushed.
+        // Coming back to Rhei: look for what other devices pushed.
         _ = center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
@@ -501,16 +501,24 @@ final class AppModel {
 
     // MARK: - Folder
 
-    /// The GitHub token. Runs on a test folder (TROPE_DIR) stay signed out and
+    /// The GitHub token. Runs on a test folder (RHEI_DIR) stay signed out and
     /// never touch the keychain.
     private static func token() -> String? {
-        ProcessInfo.processInfo.environment["TROPE_DIR"] == nil ? TokenStore.load() : nil
+        ProcessInfo.processInfo.environment["RHEI_DIR"] == nil ? TokenStore.load() : nil
     }
 
     private static func folderURL() -> URL {
-        if let path = ProcessInfo.processInfo.environment["TROPE_DIR"] {
+        if let path = ProcessInfo.processInfo.environment["RHEI_DIR"] {
             return URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
         }
-        return FileManager.default.homeDirectoryForCurrentUser.appending(path: "Trope")
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let folder = home.appending(path: "Rhei")
+        // The app was first called Trope: its folder moves over once.
+        let earlier = home.appending(path: "Trope")
+        let files = FileManager.default
+        if !files.fileExists(atPath: folder.path), files.fileExists(atPath: earlier.path) {
+            try? files.moveItem(at: earlier, to: folder)
+        }
+        return folder
     }
 }

@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import TropeCore
+@testable import RheiCore
 
 struct HistoryTests {
     let calendar: Calendar = {

@@ -2,18 +2,18 @@
 import PackageDescription
 
 let package = Package(
-    name: "Trope",
+    name: "Rhei",
     platforms: [.macOS(.v14), .iOS(.v17)],
     products: [
-        .executable(name: "Trope", targets: ["Trope"]),
-        .library(name: "TropeCore", targets: ["TropeCore"]),
+        .executable(name: "Rhei", targets: ["Rhei"]),
+        .library(name: "RheiCore", targets: ["RheiCore"]),
     ],
     targets: [
         // Platform-independent: the note's history, search, and (on macOS) git.
         // The iOS app will reuse it.
-        .target(name: "TropeCore"),
+        .target(name: "RheiCore"),
         // The macOS app.
-        .executableTarget(name: "Trope", dependencies: ["TropeCore"]),
-        .testTarget(name: "TropeCoreTests", dependencies: ["TropeCore"]),
+        .executableTarget(name: "Rhei", dependencies: ["RheiCore"]),
+        .testTarget(name: "RheiCoreTests", dependencies: ["RheiCore"]),
     ]
 )

@@ -1,5 +1,5 @@
 import SwiftUI
-import TropeCore
+import RheiCore
 
 /// ⌘F: searches the note and every earlier version of it. Type, then ↑↓ and
 /// Return, or click; Esc or a click outside closes it.

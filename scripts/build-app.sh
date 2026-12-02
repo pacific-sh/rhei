@@ -1,25 +1,25 @@
 #!/bin/sh
-# Builds build/Trope.app from the Swift package, ready to drag into /Applications.
+# Builds build/Rhei.app from the Swift package, ready to drag into /Applications.
 set -eu
 cd "$(dirname "$0")/.."
 
-swift build -c release --product Trope
-binary="$(swift build -c release --show-bin-path)/Trope"
+swift build -c release --product Rhei
+binary="$(swift build -c release --show-bin-path)/Rhei"
 
-app=build/Trope.app
+app=build/Rhei.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$binary" "$app/Contents/MacOS/Trope"
+cp "$binary" "$app/Contents/MacOS/Rhei"
 cp Resources/AppIcon.icns "$app/Contents/Resources/"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key><string>Trope</string>
-    <key>CFBundleDisplayName</key><string>Trope</string>
-    <key>CFBundleIdentifier</key><string>app.trope.mac</string>
-    <key>CFBundleExecutable</key><string>Trope</string>
+    <key>CFBundleName</key><string>Rhei</string>
+    <key>CFBundleDisplayName</key><string>Rhei</string>
+    <key>CFBundleIdentifier</key><string>app.rhei.mac</string>
+    <key>CFBundleExecutable</key><string>Rhei</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>0.1</string>

@@ -1,10 +1,10 @@
 #if os(macOS)
 import Foundation
 import Testing
-@testable import TropeCore
+@testable import RheiCore
 
 struct GitRepositoryTests {
-    let scratch = FileManager.default.temporaryDirectory.appending(path: "trope-tests-\(UUID().uuidString)")
+    let scratch = FileManager.default.temporaryDirectory.appending(path: "rhei-tests-\(UUID().uuidString)")
 
     @Test("a new folder becomes a repository with an empty note") func aNewFolderBecomesARepository() throws {
         let repository = GitRepository(root: scratch.appending(path: "notes"))

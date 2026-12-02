@@ -3,15 +3,15 @@ import AppKit
 /// For checking the UI without clicking: puts the app in a state and saves
 /// a picture of the window.
 ///
-///     TROPE_STATE="back:3;search:flat" TROPE_SNAPSHOT=/tmp/shot.png TROPE_SNAPSHOT_EXIT=1 swift run Trope
+///     RHEI_STATE="back:3;search:flat" RHEI_SNAPSHOT=/tmp/shot.png RHEI_SNAPSHOT_EXIT=1 swift run Rhei
 ///
 /// States, separated by `;`: `back:N` (N days before the last), `search:QUERY`,
 /// `open:QUERY` (open the first older line matching), `type:TEXT` (append to the note).
 @MainActor
 enum Debug {
-    /// `TROPE_APPEARANCE=dark` or `light`: overrides the system appearance.
+    /// `RHEI_APPEARANCE=dark` or `light`: overrides the system appearance.
     static func applyAppearance() {
-        switch ProcessInfo.processInfo.environment["TROPE_APPEARANCE"] {
+        switch ProcessInfo.processInfo.environment["RHEI_APPEARANCE"] {
         case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
         case "light": NSApp.appearance = NSAppearance(named: .aqua)
         default: break
@@ -20,15 +20,15 @@ enum Debug {
 
     static func applyIfRequested(to model: AppModel) {
         let environment = ProcessInfo.processInfo.environment
-        for state in (environment["TROPE_STATE"] ?? "").split(separator: ";") {
+        for state in (environment["RHEI_STATE"] ?? "").split(separator: ";") {
             apply(String(state), to: model)
         }
-        guard let path = environment["TROPE_SNAPSHOT"] else { return }
-        let delay = Double(environment["TROPE_SNAPSHOT_DELAY"] ?? "") ?? 1.5
+        guard let path = environment["RHEI_SNAPSHOT"] else { return }
+        let delay = Double(environment["RHEI_SNAPSHOT_DELAY"] ?? "") ?? 1.5
         Task {
             try? await Task.sleep(for: .seconds(delay))
             snapshot(to: URL(fileURLWithPath: path))
-            if environment["TROPE_SNAPSHOT_EXIT"] == "1" { exit(0) }
+            if environment["RHEI_SNAPSHOT_EXIT"] == "1" { exit(0) }
         }
     }
 

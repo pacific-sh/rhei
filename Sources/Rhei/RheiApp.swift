@@ -1,14 +1,14 @@
 import AppKit
 import SwiftUI
-import TropeCore
+import RheiCore
 
 @main
-struct TropeApp: App {
+struct RheiApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model = AppModel()
 
     var body: some Scene {
-        Window("Trope", id: "main") {
+        Window("Rhei", id: "main") {
             ContentView(model: model)
                 .background(WindowStyle())
                 .task {
@@ -145,6 +145,16 @@ private struct SyncStatus: View {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     weak var model: AppModel?
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // Settings chosen when the app was called Trope come along once,
+        // before the window opens, so it opens where it was.
+        if let earlier = UserDefaults(suiteName: "app.trope.mac") {
+            for key in [Appearance.key, AppModel.intervalKey, "NSWindow Frame main"] where UserDefaults.standard.object(forKey: key) == nil {
+                if let value = earlier.object(forKey: key) { UserDefaults.standard.set(value, forKey: key) }
+            }
+        }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Needed when run straight from `swift run`, without an app bundle.
         NSApp.setActivationPolicy(.regular)
@@ -168,7 +178,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-/// View → Appearance: follow the system, or keep Trope light or dark.
+/// View → Appearance: follow the system, or keep Rhei light or dark.
 @MainActor
 enum Appearance {
     static let key = "appearance"

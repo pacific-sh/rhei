@@ -1,5 +1,5 @@
 import SwiftUI
-import TropeCore
+import RheiCore
 
 /// A column of short dashes, one per day the note changed, the last one now.
 /// Hidden until the pointer is over it, or while a past day is on screen.

@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Replay an Obsidian vault's daily-note history into a new Trope folder.
+"""Replay an Obsidian vault's daily-note history into a new Rhei folder.
 
-Trope keeps one living note. In a daily-notes vault the living note is the
+Rhei keeps one living note. In a daily-notes vault the living note is the
 newest-dated daily note that has any text in it (empty notes Obsidian
 creates on startup are skipped). For every vault commit that touched the
 daily-notes folder, this finds that note, and each time its text changed
 makes a commit to note.txt in the target with the original timestamp. The
-result: Trope's timeline starts where your vault's history starts.
+result: Rhei's timeline starts where your vault's history starts.
 
 The vault is only read. The target must be a new or empty folder.
 
-    scripts/import-obsidian.py ~/self/obsidian-vault ~/Trope
+    scripts/import-obsidian.py ~/self/obsidian-vault ~/Rhei
 """
 import argparse
 import os
@@ -120,7 +120,7 @@ def main():
         with open(os.path.join(target, "note.txt"), "w") as f:
             f.write("")
         git(target, "add", "-A")
-        git(target, "commit", "-q", "-m", "trope: start")
+        git(target, "commit", "-q", "-m", "rhei: start")
     print(f"Imported {count} versions of the living note ({first_date} to {last_date}) into {target}")
 
 
