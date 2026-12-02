@@ -91,10 +91,11 @@ final class AppModel {
             text = try folder.readNote()
             versions = try folder.readHistory()
             history = History(versions: versions)
-            if TokenStore.load() != nil {
+            let token = Self.token()
+            if token != nil {
                 account = UserDefaults.standard.string(forKey: Self.loginKey)
             }
-            if let state = folder.readState(), let token = TokenStore.load() {
+            if let state = folder.readState(), let token {
                 syncer = Syncer(folder: folder, remote: GitHubNote(api: GitHubAPI(token: token), state: state), state: state)
                 remote = state.repository
                 lastSynced = state.lastSynced
@@ -374,7 +375,7 @@ final class AppModel {
     }
 
     func loadRepositories() async {
-        guard account != nil, let token = TokenStore.load() else { return }
+        guard account != nil, let token = Self.token() else { return }
         do {
             repositories = try await GitHubAPI(token: token).repositories()
         } catch {
@@ -385,7 +386,7 @@ final class AppModel {
     /// Syncs with `repository` from now on. Switching from another one asks
     /// first, and sends this note to the old one before leaving it.
     func choose(_ repository: GitHubAPI.Repository) {
-        guard repository.fullName != remote, let token = TokenStore.load() else { return }
+        guard repository.fullName != remote, let token = Self.token() else { return }
         if let remote {
             let alert = NSAlert()
             alert.messageText = "Sync with \(repository.fullName) instead?"
@@ -402,7 +403,7 @@ final class AppModel {
 
     /// Creates a private repository and syncs with it.
     func createRepository() {
-        guard let token = TokenStore.load() else { return }
+        guard let token = Self.token() else { return }
         let alert = NSAlert()
         alert.messageText = "New private repository"
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 22))
@@ -499,6 +500,12 @@ final class AppModel {
     }
 
     // MARK: - Folder
+
+    /// The GitHub token. Runs on a test folder (TROPE_DIR) stay signed out and
+    /// never touch the keychain.
+    private static func token() -> String? {
+        ProcessInfo.processInfo.environment["TROPE_DIR"] == nil ? TokenStore.load() : nil
+    }
 
     private static func folderURL() -> URL {
         if let path = ProcessInfo.processInfo.environment["TROPE_DIR"] {

@@ -1,4 +1,5 @@
 import Foundation
+import Security
 
 public struct GitHubError: Error, LocalizedError, Sendable {
     public let status: Int
@@ -252,27 +253,52 @@ public enum DeviceLogin {
     }
 }
 
-/// The GitHub token. On the Mac, a file only this user can read, in
-/// Application Support: the keychain would ask again after every rebuild of
-/// an unsigned app. (The iPhone app will use the keychain.)
+/// The GitHub token, in the keychain. The app is signed with a stable
+/// certificate, so a rebuilt Trope is still the same app to the keychain and
+/// is not asked again. A token left in the old file is moved in once.
 public enum TokenStore {
-    private static var url: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appending(path: "Trope/github-token")
-    }
+    private static let service = "app.trope.github"
+    private static let account = "token"
 
     public static func load() -> String? {
-        (try? String(contentsOf: url, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        moveOldFile()
+        var query = baseQuery
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
+        return String(data: data, encoding: .utf8)?.nilIfEmpty
     }
 
     public static func save(_ token: String) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data(token.utf8).write(to: url, options: .atomic)
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        SecItemDelete(baseQuery as CFDictionary)
+        var item = baseQuery
+        item[kSecValueData as String] = Data(token.utf8)
+        item[kSecAttrLabel as String] = "Trope GitHub token"
+        let status = SecItemAdd(item as CFDictionary, nil)
+        guard status == errSecSuccess else {
+            throw GitHubError(status: Int(status), message: SecCopyErrorMessageString(status, nil) as String? ?? "Couldn't save to the keychain")
+        }
     }
 
     public static func delete() {
-        try? FileManager.default.removeItem(at: url)
+        SecItemDelete(baseQuery as CFDictionary)
+        try? FileManager.default.removeItem(at: oldFile)
+    }
+
+    private static var baseQuery: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
+    }
+
+    /// Before the keychain, the token lived in a file in Application Support.
+    private static var oldFile: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "Trope/github-token")
+    }
+
+    private static func moveOldFile() {
+        guard let token = (try? String(contentsOf: oldFile, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
+              (try? save(token)) != nil else { return }
+        try? FileManager.default.removeItem(at: oldFile)
     }
 }
 

@@ -27,5 +27,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 </dict>
 </plist>
 PLIST
-codesign --force --sign - "$app" >/dev/null 2>&1 || true
+# A stable certificate keeps the app the same to the keychain across rebuilds;
+# without one, sign ad hoc (the keychain will then ask after every build).
+identity=$(security find-identity -v -p codesigning | awk -F'"' '/Apple Development/ {print $2; exit}')
+codesign --force --sign "${identity:--}" "$app" >/dev/null 2>&1 || codesign --force --sign - "$app" >/dev/null 2>&1 || true
 echo "$app"
