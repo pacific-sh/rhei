@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "Trope",
-    platforms: [.macOS(.v15), .iOS(.v18)],
+    platforms: [.macOS(.v14), .iOS(.v17)],
     products: [
         .executable(name: "Trope", targets: ["Trope"]),
         .library(name: "TropeCore", targets: ["TropeCore"]),

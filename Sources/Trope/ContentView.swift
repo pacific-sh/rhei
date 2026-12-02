@@ -1,5 +1,4 @@
 import SwiftUI
-import TropeCore
 
 struct ContentView: View {
     let model: AppModel
@@ -30,6 +29,12 @@ struct ContentView: View {
             // Inside the text column, so the rail's date label stays on top.
             .overlay(alignment: .top) { EdgeFade(edge: .top) }
             .overlay(alignment: .bottom) { EdgeFade(edge: .bottom) }
+            .overlay(alignment: .bottomTrailing) {
+                if model.viewing != nil {
+                    BackToNow { model.show(version: nil) }
+                        .padding(16)
+                }
+            }
             TimelineRail(model: model)
                 .frame(width: 40)
         }
@@ -42,66 +47,17 @@ struct ContentView: View {
                     .padding(8)
             }
         }
+        .overlay(alignment: .top) {
+            if model.isSearchOpen {
+                SearchPanel(model: model)
+                    .padding(.top, 40)
+                    .padding(.leading, 20)
+                    .padding(.trailing, 60)
+            }
+        }
         .background(Color(nsColor: Style.background))
         .ignoresSafeArea()
         .frame(minWidth: 420, minHeight: 320)
-        .toolbar {
-            // Always something at the leading edge, so the search field stays at the trailing one.
-            ToolbarItem(placement: .navigation) { Color.clear.frame(width: 1, height: 1) }
-            if let version = model.viewing, model.history.versions.indices.contains(version) {
-                ToolbarItem(placement: .navigation) {
-                    Text(model.history.versions[version].date, format: .dateTime.weekday(.abbreviated).day().month(.abbreviated).year())
-                        .foregroundStyle(.secondary)
-                }
-                ToolbarItem(placement: .navigation) {
-                    Button("Back to Now") { model.show(version: nil) }
-                }
-            }
-        }
-        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-        .searchable(text: query, isPresented: searchPresented, placement: .toolbar, prompt: "Search history")
-        .searchSuggestions {
-            ForEach(model.hits) { hit in
-                HStack {
-                    Text(hit.text).lineLimit(1)
-                    Spacer()
-                    Text(date(hit)).foregroundStyle(.secondary)
-                }
-                .searchCompletion(Self.pick + hit.text)
-            }
-        }
-    }
-
-    /// Marks a picked suggestion, so it can be told apart from typing.
-    private static let pick = "\u{2060}"
-
-    private var query: Binding<String> {
-        Binding(
-            get: { model.query },
-            set: { value in
-                if value.hasPrefix(Self.pick) {
-                    let text = String(value.dropFirst())
-                    let hit = model.hits.first { $0.text == text }
-                    model.setQuery(text)
-                    if let hit { model.open(hit) }
-                } else {
-                    model.setQuery(value)
-                }
-            }
-        )
-    }
-
-    private var searchPresented: Binding<Bool> {
-        Binding(get: { model.isSearchOpen }, set: { model.isSearchOpen = $0 })
-    }
-
-    /// Nothing for lines in the note now; the day it was written otherwise.
-    private func date(_ hit: History.Hit) -> String {
-        guard !hit.isCurrent, let first = hit.first else { return "" }
-        let date = model.history.versions[first].date
-        return Calendar.current.isDate(date, equalTo: .now, toGranularity: .year)
-            ? date.formatted(.dateTime.day().month(.abbreviated))
-            : date.formatted(.dateTime.day().month(.abbreviated).year())
     }
 }
 
@@ -119,5 +75,21 @@ private struct EdgeFade: View {
         )
         .frame(height: Style.topMargin)
         .allowsHitTesting(false)
+    }
+}
+
+/// A quiet way back from a past day to the note as it is now (Esc does the same).
+private struct BackToNow: View {
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Text("back to now")
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(hovering ? Color(nsColor: Style.text) : Color(nsColor: .tertiaryLabelColor))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
     }
 }
