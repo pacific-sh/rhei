@@ -128,18 +128,19 @@ public actor Syncer {
         let known = Set(try folder.readHistory().map(\.id))
         let commits = try await remote.commits(after: commit).filter { !known.contains($0.sha) }
         let remote = self.remote
+        let fetch: @Sendable (RemoteCommit) async throws -> Version? = { commit in
+            try await remote.file(at: commit.sha).map { Version(id: commit.sha, date: commit.date, text: $0.text) }
+        }
         var versions: [Version] = []
         try await withThrowingTaskGroup(of: Version?.self) { group in
             var next = commits.makeIterator()
             for _ in 0..<8 {
                 guard let commit = next.next() else { break }
-                group.addTask { try await remote.file(at: commit.sha).map { Version(id: commit.sha, date: commit.date, text: $0.text) } }
+                group.addTask { try await fetch(commit) }
             }
             while let version = try await group.next() {
                 if let version { versions.append(version) }
-                if let commit = next.next() {
-                    group.addTask { try await remote.file(at: commit.sha).map { Version(id: commit.sha, date: commit.date, text: $0.text) } }
-                }
+                if let commit = next.next() { group.addTask { try await fetch(commit) } }
             }
         }
         return versions.sorted { $0.date < $1.date }
