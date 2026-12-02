@@ -345,12 +345,7 @@ final class AppModel {
                 let code = try await DeviceLogin.start()
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(code.userCode, forType: .string)
-                let ask = NSAlert()
-                ask.messageText = "Log in with GitHub"
-                ask.informativeText = "Enter this code on GitHub (it's copied):\n\n\(code.userCode)"
-                ask.addButton(withTitle: "Open GitHub")
-                ask.addButton(withTitle: "Cancel")
-                guard ask.runModal() == .alertFirstButtonReturn else { return }
+                guard ask("Log in with GitHub", "Enter this code on GitHub (it's copied):\n\n\(code.userCode)", button: "Open GitHub") else { return }
                 NSWorkspace.shared.open(code.verificationURL)
 
                 let token = try await DeviceLogin.token(for: code)
@@ -380,12 +375,8 @@ final class AppModel {
     func choose(_ repository: GitHubAPI.Repository) {
         guard repository.fullName != remote, let token = Self.token() else { return }
         if let remote {
-            let alert = NSAlert()
-            alert.messageText = "Sync with \(repository.fullName) instead?"
-            alert.informativeText = "If it already has a note, that note replaces this one here. The history of \(remote) stays in the timeline."
-            alert.addButton(withTitle: "Switch")
-            alert.addButton(withTitle: "Cancel")
-            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            let detail = "If it already has a note, that note replaces this one here. The history of \(remote) stays in the timeline."
+            guard ask("Sync with \(repository.fullName) instead?", detail, button: "Switch") else { return }
         }
         Task { await connect(token: token, repository: repository) }
     }
@@ -393,15 +384,9 @@ final class AppModel {
     /// Creates a private repository and syncs with it.
     func createRepository() {
         guard let token = Self.token() else { return }
-        let alert = NSAlert()
-        alert.messageText = "New private repository"
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 22))
         field.stringValue = "notes"
-        alert.accessoryView = field
-        alert.addButton(withTitle: "Create")
-        alert.addButton(withTitle: "Cancel")
-        alert.window.initialFirstResponder = field
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard ask("New private repository", button: "Create", field: field) else { return }
         let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
         Task {
@@ -464,6 +449,20 @@ final class AppModel {
         lastSynced = nil
         baseText = nil
         status = .ok
+    }
+
+    /// A modal alert with Cancel beside `button`; true when `button` is clicked.
+    private func ask(_ message: String, _ detail: String? = nil, button: String, field: NSTextField? = nil) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = message
+        if let detail { alert.informativeText = detail }
+        alert.addButton(withTitle: button)
+        alert.addButton(withTitle: "Cancel")
+        if let field {
+            alert.accessoryView = field
+            alert.window.initialFirstResponder = field
+        }
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     private func report(_ title: String, _ error: Error) {
