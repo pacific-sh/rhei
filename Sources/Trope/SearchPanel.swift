@@ -7,7 +7,7 @@ struct SearchPanel: View {
     let model: AppModel
     @FocusState private var focused: Bool
     @State private var selection = 0
-    private static let rowHeight: CGFloat = 27
+    private static let rowHeight: CGFloat = 32
 
     var body: some View {
         VStack(spacing: 0) {
@@ -16,13 +16,13 @@ struct SearchPanel: View {
                 set: { model.setQuery($0); selection = 0 }
             ))
             .textFieldStyle(.plain)
-            .font(.system(size: 13))
+            .font(.system(size: 16))
             .focused($focused)
             .onSubmit { open(selection) }
             .onKeyPress(.downArrow) { move(1); return .handled }
             .onKeyPress(.upArrow) { move(-1); return .handled }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 11)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
 
             if !model.hits.isEmpty {
                 Divider()
@@ -34,7 +34,7 @@ struct SearchPanel: View {
                                 Spacer(minLength: 8)
                                 Text(date(hit)).foregroundStyle(.secondary)
                             }
-                            .font(.system(size: 12))
+                            .font(.system(size: 14))
                             .padding(.horizontal, 10)
                             .frame(height: Self.rowHeight)
                             .background(
@@ -49,18 +49,18 @@ struct SearchPanel: View {
                     .padding(6)
                 }
                 // As tall as the results, up to about a dozen rows.
-                .frame(height: min(340, CGFloat(model.hits.count) * Self.rowHeight + 12))
+                .frame(height: min(400, CGFloat(model.hits.count) * Self.rowHeight + 12))
             } else if !model.query.trimmingCharacters(in: .whitespaces).isEmpty {
                 Divider()
                 Text("Nothing found")
-                    .font(.system(size: 12))
+                    .font(.system(size: 14))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
             }
         }
-        .frame(width: 540)
+        .frame(width: 600)
         .foregroundStyle(Color(nsColor: Style.text))
         .background(
             RoundedRectangle(cornerRadius: 10)

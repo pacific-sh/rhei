@@ -43,7 +43,7 @@ struct ContentView: View {
         .overlay(alignment: .bottomLeading) {
             if case .failed(let message) = model.status {
                 Text(message)
-                    .font(.system(size: 11))
+                    .font(.system(size: 12))
                     .foregroundStyle(.red)
                     .lineLimit(1)
                     .padding(8)
@@ -92,10 +92,10 @@ private struct BackToNow: View {
     var body: some View {
         Button(action: action) {
             Text("Back to now")
-                .font(.system(size: 11))
+                .font(.system(size: 13))
             .foregroundStyle(Color(nsColor: hovering ? Style.text : .secondaryLabelColor))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
             .background(Capsule().fill(Color(nsColor: Style.panel)))
             .overlay(Capsule().strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5))
         }
