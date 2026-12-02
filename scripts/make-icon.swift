@@ -1,46 +1,18 @@
-// Builds the app icon from the drawings:
-//   Resources/icon-source.png      -> Resources/AppIcon.icns (Finder, Launchpad, Dock)
-//   Resources/icon-source-dark.png -> Resources/AppIcon-Dark.png (Dock, while dark)
-//   swift scripts/make-icon.swift
-// Each drawing is the tile edge to edge, on any background; it is found by its
-// blue paper and placed on the macOS icon grid (824 of 1024, rounded corners,
-// soft shadow) with clear margins.
+// Builds Resources/AppIcon.icns from the photograph in Resources/icon-source.png:
+// a square around the centre of the ripples, on the macOS icon grid (824 of
+// 1024, rounded corners, soft shadow) with clear margins.
+//   swift scripts/make-icon.swift [repo-root] [preview.png]
 import AppKit
 
 let root = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : ".")
+let photo = NSImage(contentsOf: root.appending(path: "Resources/icon-source.png"))!
+let pixels = NSBitmapImageRep(data: photo.tiffRepresentation!)!
+/// The ripples' centre, as a fraction of the photo from the top left, and the
+/// square's side as a fraction of its width.
+let centre = CGPoint(x: 0.565, y: 0.52)
+let side: CGFloat = 0.62
 
-struct Drawing {
-    let image: NSImage
-    let rep: NSBitmapImageRep
-    /// Where the tile sits, in pixels from the top left.
-    let tile: NSRect
-    /// Its paper, to fill any gap at the rounded corners.
-    let paper: NSColor
-
-    init(_ path: String) {
-        let image = NSImage(contentsOf: root.appending(path: path))!
-        let bitmap = NSBitmapImageRep(data: image.tiffRepresentation!)!
-        let w = bitmap.pixelsWide, h = bitmap.pixelsHigh
-        func isPaper(_ x: Int, _ y: Int) -> Bool {
-            guard let c = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), c.alphaComponent > 0.5 else { return false }
-            return c.blueComponent > 0.25 && c.blueComponent > c.redComponent + 0.12
-        }
-        // Along the middle row and column the tile's edges are straight.
-        let xs = (0..<w).filter { isPaper($0, h / 2) }, ys = (0..<h).filter { isPaper(w / 2, $0) }
-        let tile = NSRect(x: xs.first!, y: ys.first!, width: xs.last! - xs.first! + 1, height: ys.last! - ys.first! + 1)
-        self.image = image
-        self.rep = bitmap
-        self.tile = tile
-        self.paper = bitmap.colorAt(x: Int(tile.minX) + 12, y: Int(tile.midY)) ?? .blue
-        print(path, "tile", tile)
-    }
-}
-
-let light = Drawing("Resources/icon-source.png")
-let dark = Drawing("Resources/icon-source-dark.png")
-
-func render(_ size: CGFloat, _ drawing: Drawing = light) -> NSBitmapImageRep {
-    let source = drawing.image, sourceRep = drawing.rep, tile = drawing.tile, paper = drawing.paper
+func render(_ size: CGFloat) -> NSBitmapImageRep {
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size), pixelsHigh: Int(size), bitsPerSample: 8,
                                samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
                                bytesPerRow: 0, bitsPerPixel: 0)!
@@ -58,17 +30,17 @@ func render(_ size: CGFloat, _ drawing: Drawing = light) -> NSBitmapImageRep {
     shadow.shadowBlurRadius = 28 * u
     shadow.shadowOffset = NSSize(width: 0, height: -12 * u)
     shadow.set()
-    paper.setFill()
+    NSColor.black.setFill()
     shape.fill()
     NSGraphicsContext.restoreGraphicsState()
 
     NSGraphicsContext.saveGraphicsState()
     shape.addClip()
-    // Source rect in the image's own (bottom-up) points.
-    let scale = source.size.width / CGFloat(sourceRep.pixelsWide)
-    let from = NSRect(x: tile.minX * scale, y: (CGFloat(sourceRep.pixelsHigh) - tile.maxY) * scale,
-                      width: tile.width * scale, height: tile.height * scale)
-    source.draw(in: body, from: from, operation: .sourceOver, fraction: 1)
+    let w = CGFloat(pixels.pixelsWide), h = CGFloat(pixels.pixelsHigh)
+    let scale = photo.size.width / w
+    let s = side * w
+    let from = NSRect(x: (centre.x * w - s / 2) * scale, y: (h - centre.y * h - s / 2) * scale, width: s * scale, height: s * scale)
+    photo.draw(in: body, from: from, operation: .sourceOver, fraction: 1)
     NSGraphicsContext.restoreGraphicsState()
     NSGraphicsContext.restoreGraphicsState()
     return rep
@@ -83,7 +55,6 @@ for points in [16, 32, 128, 256, 512] {
         try render(CGFloat(points * factor)).representation(using: .png, properties: [:])!.write(to: iconset.appending(path: name))
     }
 }
-try render(1024, dark).representation(using: .png, properties: [:])!.write(to: root.appending(path: "Resources/AppIcon-Dark.png"))
 if CommandLine.arguments.count > 2 {
     try render(1024).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: CommandLine.arguments[2]))
 }
