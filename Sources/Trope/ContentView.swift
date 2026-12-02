@@ -29,6 +29,12 @@ struct ContentView: View {
             // Inside the text column, so the rail's date label stays on top.
             .overlay(alignment: .top) { EdgeFade(edge: .top) }
             .overlay(alignment: .bottom) { EdgeFade(edge: .bottom) }
+            .overlay(alignment: .bottomTrailing) {
+                if model.viewing != nil {
+                    BackToNow { model.show(version: nil) }
+                        .padding(16)
+                }
+            }
             TimelineRail(model: model)
                 .frame(width: 40)
         }
@@ -69,5 +75,21 @@ private struct EdgeFade: View {
         )
         .frame(height: Style.topMargin)
         .allowsHitTesting(false)
+    }
+}
+
+/// A quiet way back from a past day to the note as it is now (Esc does the same).
+private struct BackToNow: View {
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Text("back to now")
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(hovering ? Color(nsColor: Style.text) : Color(nsColor: .tertiaryLabelColor))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
     }
 }
