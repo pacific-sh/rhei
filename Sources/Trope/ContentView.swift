@@ -41,7 +41,7 @@ struct ContentView: View {
                 }
             }
             TimelineRail(model: model)
-                .frame(width: 30)
+                .frame(width: 40)
         }
         .background(Color(nsColor: .textBackgroundColor))
         .ignoresSafeArea()

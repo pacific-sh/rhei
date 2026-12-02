@@ -36,8 +36,6 @@ final class AppModel {
     private(set) var status = Status.ok
     private(set) var editorCommand: EditorCommand?
     private(set) var pastCommand: EditorCommand?
-    /// Lets a snapshot show the rail's hover label.
-    var debugHover: Int??
 
     private let store = NoteStore(repository: GitRepository(root: AppModel.folder()))
     private var saveTask: Task<Void, Never>?

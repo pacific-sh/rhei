@@ -6,10 +6,12 @@ import AppKit
 ///     TROPE_STATE="back:3;search:flat" TROPE_SNAPSHOT=/tmp/shot.png TROPE_SNAPSHOT_EXIT=1 swift run Trope
 ///
 /// States, separated by `;`: `back:N` (N days before the last), `search:QUERY`,
-/// `open:QUERY` (open the first older line matching), `hover:N` (rail label
-/// N days back, 0 for now), `type:TEXT` (append to the note).
+/// `open:QUERY` (open the first older line matching), `type:TEXT` (append to the note).
 @MainActor
 enum Debug {
+    /// `TROPE_HOVER=N`: show the rail's label N dashes up from now.
+    static let hoverBack = ProcessInfo.processInfo.environment["TROPE_HOVER"].flatMap { Int($0) }
+
     static func applyIfRequested(to model: AppModel) {
         let environment = ProcessInfo.processInfo.environment
         for state in (environment["TROPE_STATE"] ?? "").split(separator: ";") {
@@ -37,9 +39,6 @@ enum Debug {
         case "open":
             model.setQuery(argument)
             if let hit = model.hits.first(where: { !$0.isCurrent }) { model.open(hit) }
-        case "hover":
-            let back = Int(argument) ?? 0
-            model.debugHover = back == 0 ? .some(nil) : .some(max(0, days - back))
         case "type":
             model.edited(model.text + argument.replacingOccurrences(of: "\\n", with: "\n"))
         default:

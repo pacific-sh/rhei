@@ -1,94 +1,116 @@
 import SwiftUI
 import TropeCore
 
-/// One tick per day the note changed, oldest at the top, now at the bottom.
-/// Hover shows the date; click or drag shows the note as it was that day.
+/// A column of short dashes, one per day the note changed, the last one now.
+/// The day on screen is darker. Hover shows the date; click or drag picks a day.
 struct TimelineRail: View {
     let model: AppModel
-    /// nil: not hovering. .some(nil): hovering now. .some(day).
-    @State private var hover: Int??
+    @State private var hoverIndex: Int?
+
+    static let pitch: CGFloat = 8
 
     var body: some View {
-        GeometryReader { geometry in
-            let days = model.history.days
-            let layout = RailLayout(count: days.count, height: geometry.size.height)
-            let selected = model.viewingDay
-            let label = hover ?? model.debugHover ?? selected.map { Optional($0) }
+        let items = self.items
+        let selected = selectedIndex(items)
 
-            ZStack(alignment: .topLeading) {
-                Canvas { context, size in
-                    let right = size.width - 9
-                    for day in days {
-                        context.stroke(tick(y: layout.y(day.id), right: right, length: 5), with: .color(.secondary.opacity(0.35)), lineWidth: 1)
-                    }
-                    if let selected {
-                        context.stroke(tick(y: layout.y(selected), right: right, length: 12), with: .color(.primary), style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                    }
+        GeometryReader { outer in
+            ScrollViewReader { scroller in
+                ScrollView(.vertical, showsIndicators: false) {
+                    dashes(items, selected: selected)
+                        .overlay { pointer(items) }
+                        .padding(.vertical, 20)
+                        .frame(maxWidth: .infinity, minHeight: outer.size.height)
                 }
-
-                if let target = label {
-                    Text(text(for: target, days: days))
-                        .font(.system(size: 11, weight: .medium))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Capsule().fill(Color(nsColor: .windowBackgroundColor)))
-                        .overlay(Capsule().strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5))
-                        .fixedSize()
-                        .frame(width: 200, alignment: .trailing)
-                        .position(x: -90, y: target.map(layout.y) ?? layout.nowY)
+                // Lets the date label reach out over the note.
+                .scrollClipDisabled()
+                .defaultScrollAnchor(.bottom)
+                .onChange(of: items.count) { scroller.scrollTo(items.count - 1, anchor: .bottom) }
+                .onChange(of: selected) {
+                    // Picked elsewhere (search): bring it into view. Not while
+                    // pointing at the rail, so dashes never move under the cursor.
+                    if hoverIndex == nil { scroller.scrollTo(selected, anchor: .center) }
                 }
             }
-            .contentShape(Rectangle())
-            .onContinuousHover { phase in
-                switch phase {
-                case .active(let point): hover = .some(layout.day(at: point.y))
-                case .ended: hover = nil
-                }
-            }
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        let day = layout.day(at: value.location.y)
-                        hover = .some(day)
-                        model.show(day: day)
-                    }
-            )
         }
     }
 
-    private func tick(y: CGFloat, right: CGFloat, length: CGFloat) -> Path {
-        var path = Path()
-        path.move(to: CGPoint(x: right - length, y: y))
-        path.addLine(to: CGPoint(x: right, y: y))
-        return path
+    private func dashes(_ items: [Int?], selected: Int) -> some View {
+        VStack(spacing: 0) {
+            ForEach(items.indices, id: \.self) { index in
+                let dark = index == selected || index == hoverIndex
+                Capsule()
+                    .fill(Color(nsColor: dark ? .tertiaryLabelColor : .quaternaryLabelColor))
+                    .frame(width: 20, height: 2)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: Self.pitch)
+                    .overlay(alignment: .leading) {
+                        if index == hoverIndex { DateLabel(text: label(items[index])) }
+                    }
+                    .id(index)
+            }
+        }
+        .onChange(of: items.count) {
+            if let back = Debug.hoverBack, back < items.count { hoverIndex = items.count - 1 - back }
+        }
     }
 
-    private func text(for target: Int?, days: [History.Day]) -> String {
-        guard let target else { return "Now" }
-        let date = days[target].date
+    /// Takes hover, clicks and drags over the dashes.
+    private func pointer(_ items: [Int?]) -> some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .onContinuousHover { phase in
+                switch phase {
+                case .active(let location): hoverIndex = index(at: location.y, items)
+                case .ended: hoverIndex = nil
+                }
+            }
+            .gesture(
+                DragGesture(minimumDistance: 0).onChanged { value in
+                    let index = index(at: value.location.y, items)
+                    hoverIndex = index
+                    model.show(day: items[index])
+                }
+            )
+    }
+
+    /// Days before today, then now. Today's changes are part of now.
+    private var items: [Int?] {
+        let today = Calendar.current.startOfDay(for: .now)
+        return model.history.days.filter { $0.date < today }.map { Optional($0.id) } + [nil]
+    }
+
+    private func selectedIndex(_ items: [Int?]) -> Int {
+        guard let day = model.viewingDay else { return items.count - 1 }
+        return items.firstIndex(of: day) ?? items.count - 1
+    }
+
+    private func index(at y: CGFloat, _ items: [Int?]) -> Int {
+        min(items.count - 1, max(0, Int(y / Self.pitch)))
+    }
+
+    private func label(_ day: Int?) -> String {
+        guard let day else { return "Now" }
+        let date = model.history.days[day].date
         return Calendar.current.isDate(date, equalTo: .now, toGranularity: .year)
             ? date.formatted(.dateTime.day().month(.abbreviated))
             : date.formatted(.dateTime.day().month(.abbreviated).year())
     }
 }
 
-/// Maps days to heights and back. Now sits below the last day.
-struct RailLayout {
-    let count: Int
-    let height: CGFloat
-    let top: CGFloat = 52
-    var nowY: CGFloat { height - 22 }
-    var bottom: CGFloat { nowY - 28 }
+private struct DateLabel: View {
+    let text: String
 
-    func y(_ day: Int) -> CGFloat {
-        count <= 1 ? bottom : top + (bottom - top) * CGFloat(day) / CGFloat(count - 1)
-    }
-
-    /// The day nearest to a height, or nil for now.
-    func day(at y: CGFloat) -> Int? {
-        guard count > 0, y < (bottom + nowY) / 2 else { return nil }
-        guard count > 1 else { return 0 }
-        let fraction = (y - top) / (bottom - top)
-        return min(count - 1, max(0, Int((fraction * CGFloat(count - 1)).rounded())))
+    var body: some View {
+        Text(text)
+            .font(.system(size: 11, weight: .medium))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(Color(nsColor: .windowBackgroundColor)))
+            .overlay(Capsule().strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5))
+            .fixedSize()
+            .padding(.trailing, 2)
+            // Zero width at the rail's left edge, so the label hangs out to the left.
+            .frame(width: 0, alignment: .trailing)
+            .allowsHitTesting(false)
     }
 }
