@@ -27,19 +27,42 @@ struct LineMergeTests {
         #expect(LineMerge.merge(base: "a", ours: "a", theirs: "z") == "z")
         #expect(LineMerge.merge(base: "a", ours: "z", theirs: "a") == "z")
     }
+
+    @Test func mergeIndependentDeletions() {
+        let merged = LineMerge.merge(base: "milk\nbread", ours: "bread", theirs: "milk")
+        #expect(merged == "")
+    }
+
+    @Test func adjacentReplacementsAreIndependent() {
+        let merged = LineMerge.merge(base: "milk\nbread", ours: "tea\nbread", theirs: "milk\nrice")
+        #expect(merged == "tea\nrice")
+    }
+
+    @Test func repeatedLinesInAConflictKeepTheirOrder() {
+        let merged = LineMerge.merge(base: "start", ours: "start\na\nb", theirs: "start\nx\na\na")
+        #expect(merged.components(separatedBy: "\n").filter { $0 == "a" }.count == 2)
+        #expect(merged.contains("x\na"))
+    }
 }
 
 /// GitHub in memory: one branch, one file.
 actor FakeRemote: NoteRemote {
-    struct Commit { let sha: String; let date: Date; let text: String; let blob: String }
+    struct Commit {
+        let sha = UUID().uuidString
+        let date: Date
+        let text: String?
+        var blob: String? { text.map(FakeRemote.blob) }
+    }
     private(set) var commits: [Commit] = []
     private(set) var puts = 0
-    /// Another device's push that lands right before our next one.
-    var sneakIn: String?
+    private(set) var putAttempts = 0
+    private var writeErrors: [any Error] = []
+    private var sneakIn: String?
 
-    init(text: String? = nil) {
-        if let text { commits = [Commit(sha: "c0", date: .now, text: text, blob: Self.blob(text))] }
-    }
+    init() {}
+    init(text: String?) { commits = [Commit(date: .now, text: text)] }
+
+    func rejectNextWrites(_ errors: [any Error]) { writeErrors = errors }
 
     static func blob(_ text: String) -> String { "b\(text.hashValue)" }
 
@@ -49,29 +72,31 @@ actor FakeRemote: NoteRemote {
     }
 
     func file(at commit: String) async throws -> RemoteFile? {
-        commits.first { $0.sha == commit }.map { RemoteFile(text: $0.text, blob: $0.blob) }
+        commits.first { $0.sha == commit }?.text.map { RemoteFile(text: $0, blob: Self.blob($0)) }
     }
 
     func commits(after commit: String?) async throws -> [RemoteCommit] {
         let start = commit.flatMap { sha in commits.firstIndex { $0.sha == sha }.map { $0 + 1 } } ?? 0
-        return commits[start...].map { RemoteCommit(sha: $0.sha, date: $0.date) }
+        return commits[start...].filter { $0.text != nil }.map { RemoteCommit(sha: $0.sha, date: $0.date) }
     }
 
     func put(_ text: String, replacing blob: String?, date: Date) async throws -> PushedCommit {
+        putAttempts += 1
+        if !writeErrors.isEmpty { throw writeErrors.removeFirst() }
         if let sneak = sneakIn {
             sneakIn = nil
             pushFromElsewhere(sneak)
         }
         guard blob == commits.last?.blob else { throw RemoteMoved() }
         puts += 1
-        let commit = Commit(sha: "c\(commits.count)", date: date, text: text, blob: Self.blob(text))
+        let commit = Commit(date: date, text: text)
         commits.append(commit)
-        return PushedCommit(commit: commit.sha, blob: commit.blob, date: date)
+        return PushedCommit(commit: commit.sha, blob: Self.blob(text), date: date)
     }
 
     /// Another device pushes.
     func pushFromElsewhere(_ text: String) {
-        commits.append(Commit(sha: "c\(commits.count)", date: .now, text: text, blob: Self.blob(text)))
+        commits.append(Commit(date: .now, text: text))
     }
 
     var text: String? { commits.last?.text }

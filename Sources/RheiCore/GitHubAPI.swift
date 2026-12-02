@@ -11,8 +11,15 @@ public struct GitHubError: Error, LocalizedError, Sendable {
 public struct GitHubAPI: Sendable {
     public let token: String
 
+    private let load: @Sendable (URLRequest) async throws -> (Data, URLResponse)
+
     public init(token: String) {
+        self.init(token: token) { try await URLSession.shared.data(for: $0) }
+    }
+
+    init(token: String, load: @escaping @Sendable (URLRequest) async throws -> (Data, URLResponse)) {
         self.token = token
+        self.load = load
     }
 
     public struct User: Decodable, Sendable {
@@ -27,6 +34,11 @@ public struct GitHubAPI: Sendable {
         public let fullName: String
         public let defaultBranch: String
         public var id: String { fullName }
+        public init(fullName: String, defaultBranch: String) {
+            self.fullName = fullName
+            self.defaultBranch = defaultBranch
+        }
+
         enum CodingKeys: String, CodingKey {
             case fullName = "full_name"
             case defaultBranch = "default_branch"
@@ -37,10 +49,10 @@ public struct GitHubAPI: Sendable {
         try decode(User.self, from: try await send("GET", "/user").data)
     }
 
-    /// Nil when it does not exist (or the token can't see it).
     /// Repositories the signed-in user owns, most recently updated first.
     public func repositories() async throws -> [Repository] {
-        try decode([Repository].self, from: try await send("GET", "/user/repos?affiliation=owner&sort=updated&per_page=100").data)
+        let query = ["affiliation": "owner", "sort": "updated", "per_page": "100"]
+        return try decode([Repository].self, from: try await send("GET", "/user/repos", query: query).data)
     }
 
     public func createPrivateRepository(_ name: String) async throws -> Repository {
@@ -53,11 +65,21 @@ public struct GitHubAPI: Sendable {
     func send(
         _ method: String,
         _ path: String,
+        query: [String: String] = [:],
         json: [String: Any]? = nil,
         headers: [String: String] = [:],
         allow: Set<Int> = []
     ) async throws -> (data: Data, response: HTTPURLResponse) {
-        var request = URLRequest(url: URL(string: "https://api.github.com" + path)!)
+        var url = URLComponents()
+        url.scheme = "https"
+        url.host = "api.github.com"
+        url.path = path
+        if !query.isEmpty {
+            url.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
+            url.percentEncodedQuery = url.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        }
+        guard let address = url.url else { throw URLError(.badURL) }
+        var request = URLRequest(url: address)
         request.httpMethod = method
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
@@ -68,8 +90,8 @@ public struct GitHubAPI: Sendable {
             request.httpBody = try JSONSerialization.data(withJSONObject: json)
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
-        let (data, response) = try await URLSession.shared.data(for: request)
-        let http = response as! HTTPURLResponse
+        let (data, response) = try await load(request)
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         guard (200..<300).contains(http.statusCode) || http.statusCode == 304 || allow.contains(http.statusCode) else {
             let message = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["message"] as? String
             throw GitHubError(status: http.statusCode, message: message ?? HTTPURLResponse.localizedString(forStatusCode: http.statusCode))

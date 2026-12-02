@@ -49,6 +49,7 @@ public struct PushedCommit: Sendable, Equatable {
 }
 
 /// Another device pushed in between; pull and try again.
-public struct RemoteMoved: Error {
+public struct RemoteMoved: LocalizedError {
     public init() {}
+    public var errorDescription: String? { "The remote note changed during sync. Save again to merge the latest edits." }
 }

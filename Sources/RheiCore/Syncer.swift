@@ -27,100 +27,144 @@ public struct SyncState: Codable, Sendable, Equatable {
     }
 }
 
-/// Keeps one device's note in step with the repository.
-///
-/// - `connect` on first use: an empty repository gets this note; otherwise
-///   the repository's note (and history) replaces this device's.
-/// - `pull` brings in what other devices pushed and merges it line by line
-///   with local edits. It creates no commits.
-/// - `push` pulls first, then commits the note if it changed.
+/// A sync checkpoint is published only after the network operation succeeds,
+/// the versions are on disk, and the editor has saved the merged draft.
 public actor Syncer {
     public struct Outcome: Sendable {
-        /// The note after merging; write it to the editor.
-        public var text: String
-        /// Versions new to this device, oldest first.
-        public var added: [Version]
-        /// On a first connection, the repository's whole history.
-        public var replacedHistory: [Version]?
+        public let text: String
+        public let state: SyncState
+        public let added: [Version]
+        public let history: History?
+        public var replacedHistory: [Version]? { history?.versions }
+    }
+
+    private enum Operation: Equatable {
+        case connect(importedCommit: String?)
+        case pull
+        case push
+
+        var isConnection: Bool {
+            if case .connect = self { return true }
+            return false
+        }
+    }
+
+    private struct Update {
+        var text: String
+        var state: SyncState
+        var versions: [Version] = []
+        var exchanged = false
+
+        mutating func record(commit: String, blob: String?, text: String, etag: String?) {
+            state.lastSynced = .now
+            state.baseCommit = commit
+            state.baseBlob = blob
+            state.baseText = text
+            state.etag = etag
+            exchanged = true
+        }
     }
 
     public private(set) var state: SyncState
     private let folder: NoteFolder
-    private let remote: NoteRemote
+    private let remote: any NoteRemote
+    private let writeDraft: @Sendable (_ original: String, _ merged: String) async throws -> Void
+    private var running = false
 
-    public init(folder: NoteFolder, remote: NoteRemote, state: SyncState) {
+    /// A live editor can incorporate typing since the request started and
+    /// write the resulting draft before the sync checkpoint advances.
+    public init(folder: NoteFolder, remote: any NoteRemote, state: SyncState,
+                writeDraft: (@Sendable (String, String) async throws -> Void)? = nil) {
         self.folder = folder
         self.remote = remote
         self.state = state
+        self.writeDraft = writeDraft ?? { _, merged in try folder.writeNote(merged) }
     }
 
-    public func connect(localText: String) async throws -> Outcome {
-        switch try await remote.head(ifNoneMatch: nil) {
-        case .empty, .unchanged:
-            let pushed = try await remote.put(localText, replacing: nil, date: .now)
-            try settle(commit: pushed.commit, blob: pushed.blob, text: localText, etag: nil)
-            let version = Version(id: pushed.commit, date: pushed.date, text: localText)
-            try folder.appendHistory([version])
-            return Outcome(text: localText, added: [version])
-
-        case .at(let commit, let etag):
-            let file = try await remote.file(at: commit)
-            // Already here (the Mac sent its history with git): carry on.
-            if try folder.readHistory().contains(where: { $0.id == commit }) {
-                try settle(commit: commit, blob: file?.blob, text: file?.text ?? "", etag: etag)
-                return Outcome(text: localText, added: [])
-            }
-            // The repository's history joins this device's, so switching
-            // repositories never loses what was here.
-            let history = try folder.appendHistory(try await download(after: nil))
-            try settle(commit: commit, blob: file?.blob, text: file?.text ?? "", etag: etag)
-            return Outcome(text: file?.text ?? "", added: [], replacedHistory: history)
-        }
+    public func connect(localText: String, importedCommit: String? = nil) async throws -> Outcome {
+        try await run(.connect(importedCommit: importedCommit), draft: localText)
     }
 
-    /// Nil when nothing new arrived.
     public func pull(localText: String) async throws -> Outcome? {
-        guard case .at(let commit, let etag) = try await remote.head(ifNoneMatch: state.etag) else { return nil }
-        guard commit != state.baseCommit else {
-            state.etag = etag
-            try folder.writeState(state)
-            return nil
-        }
-        let file = try await remote.file(at: commit)
-        let theirs = file?.text ?? ""
-        let merged = LineMerge.merge(base: state.baseText, ours: localText, theirs: theirs)
-        let added = try await download(after: state.baseCommit)
-        try folder.appendHistory(added)
-        try settle(commit: commit, blob: file?.blob, text: theirs, etag: etag)
-        return Outcome(text: merged, added: added)
+        let outcome = try await run(.pull, draft: localText)
+        return outcome.history == nil ? nil : outcome
     }
 
     public func push(localText: String) async throws -> Outcome {
-        var outcome = try await pull(localText: localText) ?? Outcome(text: localText, added: [])
-        guard outcome.text != state.baseText || state.baseCommit == nil else { return outcome }
-        do {
-            let pushed = try await remote.put(outcome.text, replacing: state.baseBlob, date: .now)
-            try settle(commit: pushed.commit, blob: pushed.blob, text: outcome.text, etag: nil)
-            let version = Version(id: pushed.commit, date: pushed.date, text: outcome.text)
-            try folder.appendHistory([version])
-            outcome.added.append(version)
-            return outcome
-        } catch is RemoteMoved {
-            // Pushed from elsewhere between our pull and our push: once more.
-            let retry = try await push(localText: outcome.text)
-            return Outcome(text: retry.text, added: outcome.added + retry.added)
-        }
+        try await run(.push, draft: localText)
     }
 
-    /// Only a real exchange (connecting, receiving or sending a version)
-    /// moves `lastSynced`; a check that finds nothing new does not.
-    private func settle(commit: String, blob: String?, text: String, etag: String?) throws {
-        state.lastSynced = .now
-        state.baseCommit = commit
-        state.baseBlob = blob
-        state.baseText = text
-        state.etag = etag
-        try folder.writeState(state)
+    private func run(_ operation: Operation, draft: String) async throws -> Outcome {
+        guard !running else { throw SyncError.alreadyRunning }
+        running = true
+        defer { running = false }
+
+        let update: Update
+        do {
+            update = try await reconcile(operation, draft: draft)
+        } catch is RemoteMoved {
+            // Retry once from the last durable base and the original draft.
+            try Task.checkCancellation()
+            update = try await reconcile(operation, draft: draft)
+        }
+
+        let history: History?
+        if update.exchanged {
+            history = History(versions: try folder.appendHistory(update.versions))
+            if operation.isConnection, let previous = try folder.loadState(),
+               previous.repository != update.state.repository || previous.branch != update.state.branch {
+                // A crash mid-switch must never pair a new draft with the old repository.
+                try folder.writeState(nil)
+            }
+            try await writeDraft(draft, update.text)
+        } else {
+            history = nil
+        }
+        if state != update.state {
+            try folder.writeState(update.state)
+            state = update.state
+        }
+        return Outcome(text: update.text, state: state, added: update.versions, history: history)
+    }
+
+    private func reconcile(_ operation: Operation, draft: String) async throws -> Update {
+        var update = Update(text: draft, state: state)
+        let connecting = operation.isConnection
+        let head = try await remote.head(ifNoneMatch: connecting ? nil : state.etag)
+        var createFile = false
+        switch head {
+        case .unchanged:
+            break
+        case .empty:
+            if state.baseCommit != nil && !connecting { throw SyncError.missingBranch }
+            createFile = true
+        case .at(let commit, let etag) where !connecting && commit == state.baseCommit:
+            update.state.etag = etag
+        case .at(let commit, let etag):
+            let file = try await remote.file(at: commit)
+            let theirs = file?.text ?? ""
+            switch operation {
+            case .connect(let importedCommit):
+                if let importedCommit, importedCommit != commit {
+                    let imported = try await remote.file(at: importedCommit)
+                    update.text = LineMerge.merge(base: imported?.text ?? "", ours: draft, theirs: theirs)
+                } else if importedCommit == nil, let file {
+                    update.text = file.text
+                }
+                createFile = file == nil
+            case .pull, .push:
+                update.text = LineMerge.merge(base: state.baseText, ours: draft, theirs: theirs)
+            }
+            update.versions = try await download(after: connecting ? nil : state.baseCommit)
+            update.record(commit: commit, blob: file?.blob, text: theirs, etag: etag)
+        }
+
+        if operation != .pull && (createFile || update.text != update.state.baseText || update.state.baseCommit == nil) {
+            let pushed = try await remote.put(update.text, replacing: update.state.baseBlob, date: .now)
+            update.versions.append(Version(id: pushed.commit, date: pushed.date, text: update.text))
+            update.record(commit: pushed.commit, blob: pushed.blob, text: update.text, etag: nil)
+        }
+        return update
     }
 
     /// The note at every commit after `commit`, eight requests at a time.
@@ -144,5 +188,17 @@ public actor Syncer {
             }
         }
         return versions.sorted { $0.date < $1.date }
+    }
+}
+
+private enum SyncError: LocalizedError {
+    case alreadyRunning
+    case missingBranch
+
+    var errorDescription: String? {
+        switch self {
+        case .alreadyRunning: "Another sync is in progress."
+        case .missingBranch: "The connected branch could not be found."
+        }
     }
 }

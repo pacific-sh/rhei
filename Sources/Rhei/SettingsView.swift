@@ -8,27 +8,28 @@ struct SettingsView: View {
     @AppStorage(AppModel.intervalKey) private var hours = AppModel.defaultInterval
     @AppStorage(Appearance.key) private var appearance = Appearance.system
 
+    @State private var handlingAccount = false
     private static let newRepository = "\u{0}new"
 
     var body: some View {
         Form {
             // GitHub and sync are one thing: a repository, how often, and where it stands.
             Section("Sync") {
-                if let account = model.account {
+                if let account = model.github.login {
                     LabeledContent("GitHub") {
                         HStack(spacing: 10) {
                             Text(account)
-                            Button("Log Out") { model.logOut() }
+                            Button("Log Out") { perform("Couldn’t log out") { try await model.logOut() } }
                         }
                     }
                     Picker("Repository", selection: repository) {
                         if model.remote == nil {
                             Text("Choose…").tag(String?.none)
                         }
-                        if let remote = model.remote, !model.repositories.contains(where: { $0.fullName == remote }) {
+                        if let remote = model.remote, !model.github.repositories.contains(where: { $0.fullName == remote }) {
                             Text(remote).tag(Optional(remote))
                         }
-                        ForEach(model.repositories) { repository in
+                        ForEach(model.github.repositories) { repository in
                             Text(repository.fullName).tag(Optional(repository.fullName))
                         }
                         Divider()
@@ -47,10 +48,11 @@ struct SettingsView: View {
                     }
                 } else {
                     LabeledContent("GitHub") {
-                        Button("Log In…") { model.logIn() }
+                        Button("Log In…", action: logIn)
                     }
                 }
             }
+            .disabled(handlingAccount || !model.isLoaded)
             Section("Appearance") {
                 Picker("Theme", selection: $appearance) {
                     Text("System").tag(Appearance.system)
@@ -64,7 +66,10 @@ struct SettingsView: View {
         .navigationTitle("Settings")
         .frame(width: 460)
         .fixedSize(horizontal: false, vertical: true)
-        .task(id: model.account) { await model.loadRepositories() }
+        .task(id: model.github.login) {
+            do { try await model.github.loadRepositories() }
+            catch { if !Task.isCancelled { report("Couldn’t load repositories", error) } }
+        }
         .onChange(of: hours) { model.restartInterval() }
         .onChange(of: appearance) { Appearance.apply(appearance) }
     }
@@ -74,12 +79,70 @@ struct SettingsView: View {
             get: { model.remote },
             set: { name in
                 if name == Self.newRepository {
-                    model.createRepository()
-                } else if let chosen = model.repositories.first(where: { $0.fullName == name }) {
-                    model.choose(chosen)
+                    createRepository()
+                } else if let chosen = model.github.repositories.first(where: { $0.fullName == name }) {
+                    choose(chosen)
                 }
             }
         )
+    }
+
+    private func logIn() {
+        perform("Couldn’t log in to GitHub") {
+            let code = try await DeviceLogin.start()
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(code.userCode, forType: .string)
+            guard confirm("Log in with GitHub", detail: "Enter this code on GitHub (it’s copied):\n\n\(code.userCode)", action: "Open GitHub") else { return }
+            NSWorkspace.shared.open(code.verificationURL)
+            try await model.github.signIn(with: code)
+            NSApp.activate()
+        }
+    }
+
+    private func choose(_ repository: GitHubAPI.Repository) {
+        guard repository.fullName != model.remote else { return }
+        if let remote = model.remote {
+            let detail = "If it already has a note, that note replaces this one here. The history of \(remote) stays in the timeline."
+            guard confirm("Sync with \(repository.fullName) instead?", detail: detail, action: "Switch") else { return }
+        }
+        perform("Couldn’t connect to \(repository.fullName)") { try await model.choose(repository) }
+    }
+
+    private func createRepository() {
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 22))
+        field.stringValue = "notes"
+        guard confirm("New private repository", action: "Create", field: field) else { return }
+        let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        perform("Couldn’t set up the private repository") { try await model.createRepository(name) }
+    }
+
+    private func perform(_ title: String, _ action: @escaping @MainActor () async throws -> Void) {
+        guard !handlingAccount else { return }
+        handlingAccount = true
+        Task {
+            defer { handlingAccount = false }
+            do { try await action() }
+            catch { report(title, error) }
+        }
+    }
+
+    private func confirm(_ title: String, detail: String = "", action: String, field: NSTextField? = nil) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = detail
+        alert.addButton(withTitle: action)
+        alert.addButton(withTitle: "Cancel")
+        alert.accessoryView = field
+        if let field { alert.window.initialFirstResponder = field }
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    private func report(_ title: String, _ error: Error) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = error.localizedDescription
+        alert.runModal()
     }
 }
 

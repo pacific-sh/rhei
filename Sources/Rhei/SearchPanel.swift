@@ -10,6 +10,12 @@ struct SearchPanel: View {
     private static let rowHeight: CGFloat = 32
 
     var body: some View {
+        ScrollViewReader { scroller in
+            panel(scroller)
+        }
+    }
+
+    private func panel(_ scroller: ScrollViewProxy) -> some View {
         VStack(spacing: 0) {
             TextField("Search history", text: Binding(
                 get: { model.query },
@@ -19,8 +25,8 @@ struct SearchPanel: View {
             .font(.system(size: 16))
             .focused($focused)
             .onSubmit { open(selection) }
-            .onKeyPress(.downArrow) { move(1); return .handled }
-            .onKeyPress(.upArrow) { move(-1); return .handled }
+            .onKeyPress(.downArrow) { move(1, scroller: scroller); return .handled }
+            .onKeyPress(.upArrow) { move(-1, scroller: scroller); return .handled }
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
 
@@ -61,7 +67,7 @@ struct SearchPanel: View {
                     .padding(.vertical, 10)
             }
         }
-        .frame(width: 600)
+        .frame(maxWidth: 600)
         .foregroundStyle(Color(nsColor: Style.text))
         .background(
             RoundedRectangle(cornerRadius: 10)
@@ -72,9 +78,10 @@ struct SearchPanel: View {
         .onAppear { focused = true }
     }
 
-    private func move(_ delta: Int) {
+    private func move(_ delta: Int, scroller: ScrollViewProxy) {
         guard !model.hits.isEmpty else { return }
         selection = min(model.hits.count - 1, max(0, selection + delta))
+        scroller.scrollTo(model.hits[selection].id)
     }
 
     private func open(_ index: Int) {

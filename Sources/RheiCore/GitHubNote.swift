@@ -22,8 +22,20 @@ public struct GitHubNote: NoteRemote {
         self.init(api: api, repository: state.repository, branch: state.branch, authorName: state.authorName, authorEmail: state.authorEmail)
     }
 
-    private var escapedPath: String {
-        path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? path
+    private var contentsPath: String { "/repos/\(repository)/contents/\(path)" }
+
+    private struct Content: Decodable {
+        let sha: String
+        let encoding: String
+        let content: String
+    }
+
+    private func content(at ref: String) async throws -> Content? {
+        let (data, response) = try await api.send(
+            "GET", contentsPath, query: ["ref": ref], headers: ["Accept": "application/vnd.github.object+json"], allow: [404]
+        )
+        guard response.statusCode != 404 else { return nil }
+        return try api.decode(Content.self, from: data)
     }
 
     public func head(ifNoneMatch etag: String?) async throws -> RemoteHead {
@@ -43,13 +55,20 @@ public struct GitHubNote: NoteRemote {
     }
 
     public func file(at commit: String) async throws -> RemoteFile? {
-        let (data, response) = try await api.send("GET", "/repos/\(repository)/contents/\(escapedPath)?ref=\(commit)", allow: [404])
-        guard response.statusCode != 404 else { return nil }
-        struct Content: Decodable { let sha: String; let content: String? }
-        let content = try api.decode(Content.self, from: data)
-        let base64 = (content.content ?? "").replacingOccurrences(of: "\n", with: "")
-        let text = Data(base64Encoded: base64).map { String(decoding: $0, as: UTF8.self) } ?? ""
-        return RemoteFile(text: text, blob: content.sha)
+        guard let file = try await content(at: commit) else { return nil }
+        let bytes: Data
+        switch file.encoding {
+        case "base64":
+            let encoded = file.content.filter { !$0.isNewline }
+            guard let decoded = Data(base64Encoded: encoded) else { throw URLError(.cannotDecodeContentData) }
+            bytes = decoded
+        case "none":
+            bytes = try await api.send("GET", contentsPath, query: ["ref": commit], headers: ["Accept": "application/vnd.github.raw+json"]).data
+        default:
+            throw URLError(.cannotDecodeContentData)
+        }
+        guard let text = String(data: bytes, encoding: .utf8) else { throw URLError(.cannotDecodeContentData) }
+        return RemoteFile(text: text, blob: file.sha)
     }
 
     public func commits(after commit: String?) async throws -> [RemoteCommit] {
@@ -62,7 +81,8 @@ public struct GitHubNote: NoteRemote {
         decoder.dateDecodingStrategy = .iso8601
         var found: [RemoteCommit] = []
         for page in 1... {
-            let (data, _) = try await api.send("GET", "/repos/\(repository)/commits?sha=\(branch)&path=\(escapedPath)&per_page=100&page=\(page)")
+            let query = ["sha": branch, "path": path, "per_page": "100", "page": String(page)]
+            let (data, _) = try await api.send("GET", "/repos/\(repository)/commits", query: query)
             let items = try decoder.decode([Item].self, from: data)
             for item in items {
                 if item.sha == commit { return found.reversed() }
@@ -78,14 +98,28 @@ public struct GitHubNote: NoteRemote {
         let person: [String: Any] = ["name": authorName, "email": authorEmail, "date": stamp]
         var body: [String: Any] = [
             "message": "rhei: \(stamp)",
+            "branch": branch,
             "content": Data(text.utf8).base64EncodedString(),
             "committer": person,
             "author": person,
         ]
         if let blob { body["sha"] = blob }
-        let (data, response) = try await api.send("PUT", "/repos/\(repository)/contents/\(escapedPath)", json: body, allow: [409, 422])
-        // The note changed there since we read it (or appeared, when we thought it new).
-        guard response.statusCode != 409, response.statusCode != 422 else { throw RemoteMoved() }
+        let data: Data
+        do {
+            data = try await api.send("PUT", contentsPath, json: body).data
+        } catch let rejection as GitHubError where rejection.status == 409 || rejection.status == 422 {
+            // GitHub also uses these codes for permanent failures. Retry only
+            // when the file on this branch actually differs from the one read.
+            let current: Content?
+            do {
+                current = try await content(at: branch)
+            } catch {
+                try Task.checkCancellation()
+                throw rejection
+            }
+            if current?.sha != blob { throw RemoteMoved() }
+            throw rejection
+        }
         struct Result: Decodable {
             struct Content: Decodable { let sha: String }
             struct Commit: Decodable { let sha: String }

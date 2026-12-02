@@ -25,16 +25,20 @@ public struct GitRepository: Sendable {
     /// Sends the whole history to an empty GitHub repository in one go, signed
     /// in with an API token (kept out of the command line and the config).
     /// The commits arrive unchanged, so the timeline on every device matches.
-    public func pushHistory(toGitHub repository: String, branch: String, token: String) throws {
+    @discardableResult
+    public func pushHistory(toGitHub repository: String, branch: String, token: String) throws -> String {
+        let head = String(decoding: try run(["rev-parse", "--verify", "HEAD"]), as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         let credentials = Data("x-access-token:\(token)".utf8).base64EncodedString()
         _ = try Git.run(
-            ["-C", root.path, "push", "-q", "https://github.com/\(repository).git", "HEAD:refs/heads/\(branch)"],
+            ["-C", root.path, "push", "-q", "https://github.com/\(repository).git", "\(head):refs/heads/\(branch)"],
             environment: [
                 "GIT_CONFIG_COUNT": "1",
                 "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
                 "GIT_CONFIG_VALUE_0": "AUTHORIZATION: basic \(credentials)",
             ]
         )
+        return head
     }
 
     /// Every committed version of the note, oldest first.

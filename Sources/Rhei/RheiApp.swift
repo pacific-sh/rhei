@@ -53,12 +53,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         true
     }
 
-    /// Sends the last version before quitting.
+    private var quitting = false
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let model else { return .terminateNow }
+        guard let model, model.isLoaded else { return .terminateNow }
+        guard !quitting else { return .terminateLater }
+        guard model.persistDraft() else { return .terminateCancel }
+
+        quitting = true
+        var replied = false
+        func reply() {
+            guard !replied else { return }
+            replied = true
+            quitting = false
+            sender.reply(toApplicationShouldTerminate: model.persistDraft())
+        }
+
+        let save = model.saveNow()
+        let deadline = Task {
+            try await Task.sleep(for: .seconds(10))
+            reply()
+        }
         Task {
-            await model.syncBeforeQuit()
-            NSApp.reply(toApplicationShouldTerminate: true)
+            _ = await save.result
+            deadline.cancel()
+            reply()
         }
         return .terminateLater
     }

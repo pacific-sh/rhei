@@ -14,5 +14,6 @@ let package = Package(
         // The macOS app.
         .executableTarget(name: "Rhei", dependencies: ["RheiCore"]),
         .testTarget(name: "RheiCoreTests", dependencies: ["RheiCore"]),
+        .testTarget(name: "RheiTests", dependencies: ["Rhei", "RheiCore"]),
     ]
 )

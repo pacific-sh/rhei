@@ -10,7 +10,7 @@ struct ContentView: View {
             NoteEditor(
                 text: model.text,
                 command: model.editorCommand,
-                isActive: model.isLoaded && model.viewing == nil,
+                isActive: model.isLoaded && !model.isChangingRepository && model.viewing == nil,
                 onChange: model.edited
             )
             .opacity(model.viewing == nil ? 1 : 0)

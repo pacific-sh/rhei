@@ -81,8 +81,8 @@ public struct NoteFolder: Sendable {
     @discardableResult
     public func appendHistory(_ new: [Version]) throws -> [Version] {
         var versions = try readHistory()
-        let known = Set(versions.map(\.id))
-        let added = new.filter { !known.contains($0.id) }
+        var known = Set(versions.map(\.id))
+        let added = new.filter { known.insert($0.id).inserted }
         guard !added.isEmpty else { return versions }
         versions += added
         versions.sort { $0.date < $1.date }
@@ -93,13 +93,21 @@ public struct NoteFolder: Sendable {
     // MARK: Sync state
 
     public func readState() -> SyncState? {
-        guard let data = try? Data(contentsOf: stateURL) else { return nil }
-        return try? Self.decoder.decode(SyncState.self, from: data)
+        try? loadState()
+    }
+
+    public func loadState() throws -> SyncState? {
+        do {
+            return try Self.decoder.decode(SyncState.self, from: Data(contentsOf: stateURL))
+        } catch CocoaError.fileReadNoSuchFile {
+            return nil
+        }
     }
 
     public func writeState(_ state: SyncState?) throws {
         guard let state else {
-            try? FileManager.default.removeItem(at: stateURL)
+            do { try FileManager.default.removeItem(at: stateURL) }
+            catch CocoaError.fileNoSuchFile { return }
             return
         }
         try Self.encoder.encode(state).write(to: stateURL, options: .atomic)
