@@ -482,15 +482,7 @@ final class AppModel {
         if let path = ProcessInfo.processInfo.environment["RHEI_DIR"] {
             return URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
         }
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        let folder = home.appending(path: "Rhei")
-        // The app was first called Trope: its folder moves over once.
-        let earlier = home.appending(path: "Trope")
-        let files = FileManager.default
-        if !files.fileExists(atPath: folder.path), files.fileExists(atPath: earlier.path) {
-            try? files.moveItem(at: earlier, to: folder)
-        }
-        return folder
+        return FileManager.default.homeDirectoryForCurrentUser.appending(path: "Rhei")
     }
 
     // MARK: - Debug

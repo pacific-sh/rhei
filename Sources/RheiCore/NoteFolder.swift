@@ -20,11 +20,6 @@ public struct NoteFolder: Sendable {
     /// A new folder starts with `welcome` as its note.
     public func prepare() throws {
         let files = FileManager.default
-        // Under the app's first name, Trope, this was `.trope`.
-        let earlier = root.appending(path: ".trope")
-        if !files.fileExists(atPath: metaURL.path), files.fileExists(atPath: earlier.path) {
-            try files.moveItem(at: earlier, to: metaURL)
-        }
         try files.createDirectory(at: metaURL, withIntermediateDirectories: true)
         if !files.fileExists(atPath: noteURL.path) {
             try Data(Self.welcome.utf8).write(to: noteURL)
