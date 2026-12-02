@@ -30,8 +30,8 @@ struct ContentView: View {
             .overlay(alignment: .top) { EdgeFade(edge: .top) }
             .overlay(alignment: .bottom) { EdgeFade(edge: .bottom) }
             .overlay(alignment: .bottom) {
-                if let version = model.viewing {
-                    BackToNow(date: model.history.versions[version].date) { model.show(version: nil) }
+                if model.viewing != nil {
+                    BackToNow { model.show(version: nil) }
                         .padding(16)
                 }
             }
@@ -78,20 +78,15 @@ private struct EdgeFade: View {
     }
 }
 
-/// On a past day: which day it is, and a way back to the note as it is now
-/// (Esc does the same).
+/// On a past day, a way back to the note as it is now (Esc does the same).
 private struct BackToNow: View {
-    let date: Date
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 8) {
-                Text(date, format: .dateTime.weekday(.abbreviated).day().month(.abbreviated).year())
-                Image(systemName: "xmark").font(.system(size: 9, weight: .semibold))
-            }
-            .font(.system(size: 11, design: .monospaced))
+            Text("Back to now")
+                .font(.system(size: 11, design: .monospaced))
             .foregroundStyle(Color(nsColor: hovering ? Style.text : .secondaryLabelColor))
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
@@ -100,6 +95,5 @@ private struct BackToNow: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help("Back to now (Esc)")
     }
 }
