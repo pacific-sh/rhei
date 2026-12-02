@@ -1,17 +1,46 @@
-// Builds Resources/AppIcon.icns from Resources/icon-source.png.
+// Builds the app icon from the drawings:
+//   Resources/icon-source.png      -> Resources/AppIcon.icns (Finder, Launchpad, Dock)
+//   Resources/icon-source-dark.png -> Resources/AppIcon-Dark.png (Dock, while dark)
 //   swift scripts/make-icon.swift
-// The source is the drawn tile, edge to edge; it is placed on the macOS icon
-// grid (824 of 1024, rounded corners, soft shadow) with clear margins.
+// Each drawing is the tile edge to edge, on any background; it is found by its
+// blue paper and placed on the macOS icon grid (824 of 1024, rounded corners,
+// soft shadow) with clear margins.
 import AppKit
 
 let root = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : ".")
-let source = NSImage(contentsOf: root.appending(path: "Resources/icon-source.png"))!
-let sourceRep = source.representations.first as! NSBitmapImageRep
-/// Where the tile sits in the source, in pixels (y from the top).
-let tile = NSRect(x: 61, y: 76, width: 1122, height: 1118)
-let paper = NSColor(srgbRed: 0x54 / 255, green: 0x6F / 255, blue: 0xBE / 255, alpha: 1)
 
-func render(_ size: CGFloat) -> NSBitmapImageRep {
+struct Drawing {
+    let image: NSImage
+    let rep: NSBitmapImageRep
+    /// Where the tile sits, in pixels from the top left.
+    let tile: NSRect
+    /// Its paper, to fill any gap at the rounded corners.
+    let paper: NSColor
+
+    init(_ path: String) {
+        let image = NSImage(contentsOf: root.appending(path: path))!
+        let bitmap = NSBitmapImageRep(data: image.tiffRepresentation!)!
+        let w = bitmap.pixelsWide, h = bitmap.pixelsHigh
+        func isPaper(_ x: Int, _ y: Int) -> Bool {
+            guard let c = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), c.alphaComponent > 0.5 else { return false }
+            return c.blueComponent > 0.25 && c.blueComponent > c.redComponent + 0.12
+        }
+        // Along the middle row and column the tile's edges are straight.
+        let xs = (0..<w).filter { isPaper($0, h / 2) }, ys = (0..<h).filter { isPaper(w / 2, $0) }
+        let tile = NSRect(x: xs.first!, y: ys.first!, width: xs.last! - xs.first! + 1, height: ys.last! - ys.first! + 1)
+        self.image = image
+        self.rep = bitmap
+        self.tile = tile
+        self.paper = bitmap.colorAt(x: Int(tile.minX) + 12, y: Int(tile.midY)) ?? .blue
+        print(path, "tile", tile)
+    }
+}
+
+let light = Drawing("Resources/icon-source.png")
+let dark = Drawing("Resources/icon-source-dark.png")
+
+func render(_ size: CGFloat, _ drawing: Drawing = light) -> NSBitmapImageRep {
+    let source = drawing.image, sourceRep = drawing.rep, tile = drawing.tile, paper = drawing.paper
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size), pixelsHigh: Int(size), bitsPerSample: 8,
                                samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
                                bytesPerRow: 0, bitsPerPixel: 0)!
@@ -54,6 +83,7 @@ for points in [16, 32, 128, 256, 512] {
         try render(CGFloat(points * factor)).representation(using: .png, properties: [:])!.write(to: iconset.appending(path: name))
     }
 }
+try render(1024, dark).representation(using: .png, properties: [:])!.write(to: root.appending(path: "Resources/AppIcon-Dark.png"))
 if CommandLine.arguments.count > 2 {
     try render(1024).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: CommandLine.arguments[2]))
 }

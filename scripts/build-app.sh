@@ -10,7 +10,7 @@ app=build/Trope.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$binary" "$app/Contents/MacOS/Trope"
-cp Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
+cp Resources/AppIcon.icns Resources/AppIcon-Dark.png "$app/Contents/Resources/"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

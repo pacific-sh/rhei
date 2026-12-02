@@ -144,6 +144,10 @@ private struct SyncStatus: View {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     weak var model: AppModel?
+    private var appearanceObservation: NSKeyValueObservation?
+    /// macOS 15 takes one icon from the bundle; the dark drawing is shown in
+    /// the Dock while Trope looks dark.
+    private let darkIcon = Bundle.main.url(forResource: "AppIcon-Dark", withExtension: "png").flatMap(NSImage.init(contentsOf:))
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Needed when run straight from `swift run`, without an app bundle.
@@ -151,6 +155,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate()
         Appearance.apply(UserDefaults.standard.string(forKey: Appearance.key) ?? Appearance.system)
         Debug.applyAppearance()
+        appearanceObservation = NSApp.observe(\.effectiveAppearance, options: [.initial, .new]) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.updateDockIcon() }
+        }
+    }
+
+    private func updateDockIcon() {
+        guard let darkIcon else { return }
+        let isDark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        NSApp.applicationIconImage = isDark ? darkIcon : nil
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

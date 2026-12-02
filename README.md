@@ -19,7 +19,7 @@ A plain-text note, a timeline, search, and sync.
 scripts/build-app.sh && open build/Trope.app
 ```
 
-`swift test` runs the tests. The icon is drawn in `Resources/icon-source.png`; `swift scripts/make-icon.swift` turns it into `Resources/AppIcon.icns`.
+`swift test` runs the tests. The icon is drawn in `Resources/icon-source.png` (light) and `icon-source-dark.png`; `swift scripts/make-icon.swift` turns them into `AppIcon.icns` and the dark Dock icon.
 
 ## Import from Obsidian
 
