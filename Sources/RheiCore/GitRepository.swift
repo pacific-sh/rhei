@@ -15,8 +15,7 @@ public struct GitError: Error, LocalizedError, Sendable {
 /// (`.gitattributes`), so when two devices add lines at the same spot,
 /// both lines survive instead of conflicting.
 ///
-/// Every method blocks while git runs; call them off the main thread
-/// (see `NoteStore`).
+/// Every method blocks while git runs; call them off the main thread.
 public struct GitRepository: Sendable {
     public let root: URL
     public let fileName: String
@@ -241,31 +240,6 @@ enum Git {
             throw GitError(command: ([tool == "git" ? "" : tool] + command).filter { !$0.isEmpty }.joined(separator: " "), output: message.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         return data
-    }
-}
-
-/// Serializes every git operation on one background queue, so the UI never
-/// waits on git and two operations never race on the repository.
-public final class NoteStore: Sendable {
-    public let repository: GitRepository
-    private let queue = DispatchQueue(label: "rhei.store")
-
-    public init(repository: GitRepository) {
-        self.repository = repository
-    }
-
-    public func run<T: Sendable>(_ work: @escaping @Sendable (GitRepository) throws -> T) async throws -> T {
-        let repository = repository
-        return try await withCheckedThrowingContinuation { continuation in
-            queue.async {
-                continuation.resume(with: Result { try work(repository) })
-            }
-        }
-    }
-
-    /// Blocks until done. Only for the last save when the app quits.
-    public func runNow<T>(_ work: (GitRepository) throws -> T) rethrows -> T {
-        try queue.sync { try work(repository) }
     }
 }
 #endif

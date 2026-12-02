@@ -476,11 +476,6 @@ final class AppModel {
         status = .ok
     }
 
-    func openOnGitHub() {
-        guard let remote, let url = URL(string: "https://github.com/\(remote)") else { return }
-        NSWorkspace.shared.open(url)
-    }
-
     private func report(_ title: String, _ error: Error) {
         let alert = NSAlert()
         alert.messageText = title
