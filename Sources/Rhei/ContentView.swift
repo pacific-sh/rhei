@@ -6,25 +6,24 @@ struct ContentView: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-                // Always alive, so undo and scroll survive a look at the past.
+            // Always alive, so undo and scroll survive a look at the past.
+            NoteEditor(
+                text: model.text,
+                command: model.editorCommand,
+                isActive: model.isLoaded && model.viewing == nil,
+                onChange: model.edited
+            )
+            .opacity(model.viewing == nil ? 1 : 0)
+            .allowsHitTesting(model.viewing == nil)
+
+            if let version = model.viewing, model.history.versions.indices.contains(version) {
                 NoteEditor(
-                    text: model.text,
-                    command: model.editorCommand,
-                    isActive: model.isLoaded && model.viewing == nil,
-                    onChange: model.edited
+                    text: model.history.versions[version].text,
+                    command: model.pastCommand,
+                    isActive: false,
+                    onChange: { _ in }
                 )
-                .opacity(model.viewing == nil ? 1 : 0)
-                .allowsHitTesting(model.viewing == nil)
-
-                if let version = model.viewing, model.history.versions.indices.contains(version) {
-                    NoteEditor(
-                        text: model.history.versions[version].text,
-                        command: model.pastCommand,
-                        isActive: false,
-                        onChange: { _ in }
-                    )
-                }
-
+            }
         }
         // Over the right edge rather than beside the text, so the text and
         // search are centred in the window.
@@ -95,11 +94,11 @@ private struct BackToNow: View {
         Button(action: action) {
             Text("Back to now")
                 .font(.system(size: 13))
-            .foregroundStyle(Color(nsColor: hovering ? Style.text : .secondaryLabelColor))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(Capsule().fill(Color(nsColor: Style.panel)))
-            .overlay(Capsule().strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5))
+                .foregroundStyle(Color(nsColor: hovering ? Style.text : .secondaryLabelColor))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(Color(nsColor: Style.panel)))
+                .overlay(Capsule().strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5))
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }

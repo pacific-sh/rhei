@@ -20,27 +20,27 @@ struct TimelineRail: View {
             // Built once the history is in, so it opens at the bottom (now)
             // without scrolling it there, which would also move the note.
             if model.isLoaded {
-            ScrollViewReader { scroller in
-                ScrollView(.vertical, showsIndicators: false) {
-                    dashes(items, selected: selected)
-                        .opacity(visible ? 1 : 0)
-                        .animation(.easeOut(duration: 0.15), value: visible)
-                        .overlay { pointer(items) }
-                        // Mostly clear of the edge fades, so the first day and
-                        // now stay visible when scrolled to the ends.
-                        .padding(.vertical, 36)
-                        .frame(maxWidth: .infinity, minHeight: outer.size.height)
-                        .background(NoBounce())
+                ScrollViewReader { scroller in
+                    ScrollView(.vertical, showsIndicators: false) {
+                        dashes(items, selected: selected)
+                            .opacity(visible ? 1 : 0)
+                            .animation(.easeOut(duration: 0.15), value: visible)
+                            .overlay { pointer(items) }
+                            // Mostly clear of the edge fades, so the first day and
+                            // now stay visible when scrolled to the ends.
+                            .padding(.vertical, 36)
+                            .frame(maxWidth: .infinity, minHeight: outer.size.height)
+                            .background(NoBounce())
+                    }
+                    // Lets the date label reach out over the note.
+                    .scrollClipDisabled()
+                    .defaultScrollAnchor(.bottom)
+                    .onChange(of: selected) {
+                        // Picked elsewhere (search): bring it into view. Not while
+                        // pointing at the rail, so dashes never move under the cursor.
+                        if hoverIndex == nil { scroller.scrollTo(selected, anchor: .center) }
+                    }
                 }
-                // Lets the date label reach out over the note.
-                .scrollClipDisabled()
-                .defaultScrollAnchor(.bottom)
-                .onChange(of: selected) {
-                    // Picked elsewhere (search): bring it into view. Not while
-                    // pointing at the rail, so dashes never move under the cursor.
-                    if hoverIndex == nil { scroller.scrollTo(selected, anchor: .center) }
-                }
-            }
             }
         }
         .contentShape(Rectangle())
