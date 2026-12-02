@@ -47,9 +47,10 @@ private struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("GitHub") {
+            // GitHub and sync are one thing: a repository, how often, and where it stands.
+            Section("Sync") {
                 if let account = model.account {
-                    LabeledContent("Account") {
+                    LabeledContent("GitHub") {
                         HStack(spacing: 10) {
                             Text(account)
                             Button("Log Out") { model.logOut() }
@@ -69,32 +70,21 @@ private struct SettingsView: View {
                         Text("New Repository…").tag(Optional(Self.newRepository))
                     }
                     if model.remote != nil {
-                        LabeledContent("Status") {
-                            HStack(spacing: 10) {
-                                SyncStatus(model: model)
-                                Button("Sync Now") { model.saveNow() }
-                                    .disabled(model.isSyncing)
-                            }
+                        Picker("Every", selection: $hours) {
+                            ForEach([1, 3, 6, 12, 24], id: \.self) { Text($0 == 1 ? "hour" : "\($0) hours").tag($0) }
+                        }
+                        LabeledContent {
+                            Button("Sync Now") { model.saveNow() }
+                                .disabled(model.isSyncing)
+                        } label: {
+                            SyncStatus(model: model)
                         }
                     }
                 } else {
-                    LabeledContent("Not connected") {
-                        Button("Log In with GitHub…") { model.logIn() }
+                    LabeledContent("GitHub") {
+                        Button("Log In…") { model.logIn() }
                     }
                 }
-            }
-            Section {
-                Picker("Sync every", selection: $hours) {
-                    ForEach([1, 3, 6, 12, 24], id: \.self) { Text($0 == 1 ? "hour" : "\($0) hours").tag($0) }
-                }
-            } header: {
-                Text("Automatic sync")
-            } footer: {
-                Text("Also at launch, on quit and on ⌘S. Changes from other devices come in while Trope is in front.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             Section("Appearance") {
                 Picker("Theme", selection: $appearance) {
@@ -106,6 +96,7 @@ private struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .navigationTitle("Settings")
         .frame(width: 460)
         .fixedSize(horizontal: false, vertical: true)
         .task(id: model.account) { await model.loadRepositories() }
@@ -145,9 +136,7 @@ private struct SyncStatus: View {
                     Text("Not synced yet")
                 }
             }
-            .foregroundStyle(.secondary)
             .lineLimit(2)
-            .multilineTextAlignment(.trailing)
         }
     }
 }
