@@ -42,12 +42,6 @@ struct ContentView: View {
             }
         }
         .overlay(alignment: .top) {
-            WindowDragArea()
-                .frame(height: Style.header)
-                .padding(.trailing, 40)
-        }
-        .overlay(alignment: .topLeading) { WindowButtons() }
-        .overlay(alignment: .top) {
             if model.isSearchOpen {
                 SearchPanel(model: model)
                     .padding(.top, 40)

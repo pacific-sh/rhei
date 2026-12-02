@@ -13,9 +13,9 @@ enum Style {
     static let column: CGFloat = ("0" as NSString).size(withAttributes: [.font: font]).width * 80
     static let minSideMargin: CGFloat = 32
     static let topMargin: CGFloat = 48
-    /// The strip along the top that moves the window and holds its buttons.
-    /// Shorter than the top margin, so text at rest never sits in it.
-    static let header: CGFloat = 40
+    /// The title bar: moves the window and holds its buttons. Shorter than
+    /// the top margin, so text at rest never sits in it.
+    static let header: CGFloat = 38
 
     /// Warm paper in light mode, near-black in dark; the text is softened in
     /// dark so it does not glare.
