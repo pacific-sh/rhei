@@ -100,10 +100,7 @@ struct TimelineRail: View {
 
     private func label(_ day: Int?) -> String {
         guard let day else { return "Now" }
-        let date = model.history.days[day].date
-        return Calendar.current.isDate(date, equalTo: .now, toGranularity: .year)
-            ? date.formatted(.dateTime.day().month(.abbreviated))
-            : date.formatted(.dateTime.day().month(.abbreviated).year())
+        return model.history.days[day].date.dayLabel
     }
 }
 
@@ -123,5 +120,14 @@ private struct DateLabel: View {
             // Zero width at the rail's left edge, so the label hangs out to the left.
             .frame(width: 0, alignment: .trailing)
             .allowsHitTesting(false)
+    }
+}
+
+extension Date {
+    /// The day and month, and the year when it is not this one.
+    var dayLabel: String {
+        Calendar.current.isDate(self, equalTo: .now, toGranularity: .year)
+            ? formatted(.dateTime.day().month(.abbreviated))
+            : formatted(.dateTime.day().month(.abbreviated).year())
     }
 }

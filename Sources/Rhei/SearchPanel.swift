@@ -129,9 +129,6 @@ struct SearchPanel: View {
     private func date(_ hit: History.Hit) -> String {
         if hit.isCurrent { return "now" }
         guard let first = hit.first else { return "" }
-        let date = model.history.versions[first].date
-        return Calendar.current.isDate(date, equalTo: .now, toGranularity: .year)
-            ? date.formatted(.dateTime.day().month(.abbreviated))
-            : date.formatted(.dateTime.day().month(.abbreviated).year())
+        return model.history.versions[first].date.dayLabel
     }
 }
