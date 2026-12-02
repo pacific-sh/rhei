@@ -75,6 +75,21 @@ public struct GitRepository: Sendable {
         (try? git("remote", "get-url", "origin"))?.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Sends the whole history to an empty GitHub repository in one go, signed
+    /// in with an API token (kept out of the command line and the config).
+    /// The commits arrive unchanged, so the timeline on every device matches.
+    public func pushHistory(toGitHub repository: String, branch: String, token: String) throws {
+        let credentials = Data("x-access-token:\(token)".utf8).base64EncodedString()
+        _ = try Git.run(
+            ["-C", root.path, "push", "-q", "https://github.com/\(repository).git", "HEAD:refs/heads/\(branch)"],
+            environment: [
+                "GIT_CONFIG_COUNT": "1",
+                "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
+                "GIT_CONFIG_VALUE_0": "AUTHORIZATION: basic \(credentials)",
+            ]
+        )
+    }
+
     /// Syncs the note to a repository from now on, and sends it the whole
     /// history. Whatever the repository already holds is merged in.
     public func connect(to url: String) throws {
@@ -179,6 +194,7 @@ enum Git {
     static func run(
         _ arguments: [String],
         executable: String = "/usr/bin/git",
+        environment extra: [String: String] = [:],
         input: Data? = nil,
         okStatus: (Int32) -> Bool = { $0 == 0 }
     ) throws -> Data {
@@ -195,6 +211,7 @@ enum Git {
         if environment["GIT_SSH_COMMAND"] == nil {
             environment["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes -o ConnectTimeout=15"
         }
+        environment.merge(extra) { $1 }
         process.environment = environment
 
         let errorURL = scratch.appending(path: "stderr")

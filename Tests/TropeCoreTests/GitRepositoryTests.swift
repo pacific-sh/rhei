@@ -76,13 +76,6 @@ struct GitRepositoryTests {
         #expect(String(decoding: log, as: UTF8.self).split(separator: "\n").count == 3)
     }
 
-    @Test("GitHub addresses read as owner/repo") func githubNames() {
-        #expect(GitHub.displayName(of: "git@github.com:esafev/notes.git") == "esafev/notes")
-        #expect(GitHub.displayName(of: "https://github.com/esafev/notes") == "esafev/notes")
-        #expect(GitHub.displayName(of: "/tmp/remote.git") == "/tmp/remote.git")
-        #expect(GitHub.webURL(of: "git@github.com:esafev/notes.git")?.absoluteString == "https://github.com/esafev/notes")
-    }
-
     @Test("editing during a sync merges instead of overwriting") func editingDuringASyncMergesInstead() throws {
         let merged = try GitRepository.merge(
             base: "a\nb\n",

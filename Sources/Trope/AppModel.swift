@@ -37,21 +37,31 @@ final class AppModel {
     private(set) var editorCommand: EditorCommand?
     private(set) var pastCommand: EditorCommand?
 
-    private let store = NoteStore(repository: GitRepository(root: AppModel.folder()))
+    private let folder = NoteFolder(root: AppModel.folderURL())
+    /// Present while signed in to GitHub and connected to a repository.
+    private var syncer: Syncer?
+    private var versions: [Version] = []
     private var saveTask: Task<Void, Never>?
-    private var syncTask: Task<Void, Never>?
+    private var intervalTask: Task<Void, Never>?
+    private var pullTask: Task<Void, Never>?
     private var isSyncing = false
-    private var needsSync = false
-    private var lastSync = Date.distantPast
+    private var needsPush = false
     private var started = false
     /// Nothing is written until the note has been read: saving before that
     /// would overwrite it with an empty one.
     private(set) var isLoaded = false
-    /// The repository the note syncs to, or nil while it stays on this Mac.
+    /// "owner/name" of the repository the note syncs with, or nil.
     private(set) var remote: String?
 
-    /// How long after the last keystroke a version is committed and synced.
-    private let idleBeforeCommit: Duration = .seconds(30)
+    /// Versions are saved and pushed at launch, on quit, on ⌘S, and every
+    /// this many hours while Trope is open (Settings). Typing only writes the
+    /// file, so nothing is lost in between.
+    static let intervalKey = "syncIntervalHours"
+    static let defaultInterval = 3
+    /// While Trope is in front, how often it looks for changes from other
+    /// devices. Looking costs nothing when there are none, and pulling never
+    /// commits.
+    private static let pullEvery: Duration = .seconds(60)
 
     var viewingDay: Int? {
         viewing.map(history.day(ofVersion:))
@@ -63,21 +73,34 @@ final class AppModel {
         guard !started else { return }
         started = true
         do {
-            let (text, history, remote) = try await store.run { repository in
-                try repository.prepare()
-                return (try repository.read(), History(versions: try repository.versions()), repository.remoteURL)
+            try folder.prepare()
+            try await importGitHistoryIfNeeded()
+            text = try folder.readNote()
+            versions = try folder.readHistory()
+            history = History(versions: versions)
+            if let state = folder.readState(), let token = TokenStore.load() {
+                syncer = Syncer(folder: folder, remote: GitHubNote(api: GitHubAPI(token: token), state: state), state: state)
+                remote = state.repository
             }
-            self.text = text
-            self.history = history
-            self.remote = remote
             isLoaded = true
             editorCommand = EditorCommand(.end)
             observeApp()
-            await sync()
+            restartInterval()
+            startPulling()
+            await push()
         } catch {
             status = .failed(error.localizedDescription)
         }
         Debug.applyIfRequested(to: self)
+    }
+
+    /// The first time this version runs on a folder that was a git
+    /// repository, its commits become the history.
+    private func importGitHistoryIfNeeded() async throws {
+        let root = folder.root
+        guard !folder.hasHistory, FileManager.default.fileExists(atPath: root.appending(path: ".git").path) else { return }
+        let versions = try await Task.detached { try GitRepository(root: root).versions() }.value
+        try folder.writeHistory(versions)
     }
 
     /// From the editor, on every change.
@@ -89,106 +112,141 @@ final class AppModel {
         saveTask = Task {
             try? await Task.sleep(for: .milliseconds(400))
             guard !Task.isCancelled else { return }
-            let snapshot = text
             do {
-                try await store.run { try $0.write(snapshot) }
+                try folder.writeNote(text)
             } catch {
                 status = .failed(error.localizedDescription)
             }
         }
-        scheduleSync(after: idleBeforeCommit)
     }
 
     func saveNow() {
-        Task { await sync() }
+        Task { await push() }
     }
 
-    private func scheduleSync(after delay: Duration) {
-        syncTask?.cancel()
-        syncTask = Task {
-            try? await Task.sleep(for: delay)
-            guard !Task.isCancelled else { return }
-            await sync()
+    /// Pushes every few hours while open; restarted when the interval changes.
+    func restartInterval() {
+        intervalTask?.cancel()
+        let stored = UserDefaults.standard.integer(forKey: Self.intervalKey)
+        let hours = stored > 0 ? stored : Self.defaultInterval
+        intervalTask = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(hours * 3600))
+                guard !Task.isCancelled else { return }
+                await push()
+            }
         }
     }
 
-    private struct Outcome: Sendable {
-        var text: String
-        var history: History
-        var error: String?
+    private func startPulling() {
+        pullTask?.cancel()
+        pullTask = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: Self.pullEvery)
+                if NSApp.isActive { await pull() }
+            }
+        }
     }
 
-    /// Commits the note as a version, merges what other devices saved, and
-    /// pushes. Typing never waits on it: edits made meanwhile are merged in.
-    func sync() async {
+    /// On quit: save the last version and send it. Gives up after a while,
+    /// so a dead network never holds the app open; the file is saved anyway.
+    func syncBeforeQuit() async {
+        guard isLoaded else { return }
+        try? folder.writeNote(text)
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { await self.push() }
+            group.addTask { try? await Task.sleep(for: .seconds(10)) }
+            await group.next()
+            group.cancelAll()
+        }
+    }
+
+    /// Saves the note as a version: on GitHub when connected (merging what
+    /// other devices pushed first), otherwise only here.
+    func push() async {
         guard isLoaded else { return }
         guard !isSyncing else {
-            needsSync = true
+            needsPush = true
             return
         }
         isSyncing = true
-        syncTask?.cancel()
         let snapshot = text
+        try? folder.writeNote(snapshot)
+        if let syncer {
+            do {
+                apply(try await syncer.push(localText: snapshot), snapshot: snapshot)
+                status = .ok
+            } catch {
+                status = .failed(error.localizedDescription)
+            }
+        } else {
+            keepLocalVersion(snapshot)
+        }
+        isSyncing = false
+        if needsPush {
+            needsPush = false
+            Task { await push() }
+        }
+    }
 
+    /// Brings in what other devices pushed. Never commits.
+    func pull() async {
+        guard isLoaded, let syncer, !isSyncing else { return }
+        isSyncing = true
+        let snapshot = text
         do {
-            let outcome = try await store.run { repository -> Outcome in
-                try repository.write(snapshot)
-                try repository.commit()
-                var syncError: String?
-                do { try repository.sync() } catch { syncError = error.localizedDescription }
-                return Outcome(text: try repository.read(), history: History(versions: try repository.versions()), error: syncError)
+            if let outcome = try await syncer.pull(localText: snapshot) {
+                apply(outcome, snapshot: snapshot)
             }
-
-            history = outcome.history
-            if let viewing, viewing >= history.versions.count { self.viewing = nil }
-
-            if outcome.text != snapshot {
-                if text == snapshot {
-                    text = outcome.text
-                } else {
-                    // Typed while syncing: keep both the typing and what arrived.
-                    let ours = text
-                    text = try await store.run { _ in
-                        try GitRepository.merge(base: snapshot, ours: ours, theirs: outcome.text)
-                    }
-                    needsSync = true
-                }
-            }
-            lastSync = .now
-            status = outcome.error.map(Status.failed) ?? .ok
+            status = .ok
         } catch {
             status = .failed(error.localizedDescription)
         }
-
         isSyncing = false
-        if needsSync {
-            needsSync = false
-            scheduleSync(after: .seconds(1))
+    }
+
+    /// Takes in what a sync brought: new versions, and the merged note. If
+    /// typing happened while it ran, the typing is merged in too.
+    private func apply(_ outcome: Syncer.Outcome, snapshot: String) {
+        if let replaced = outcome.replacedHistory {
+            versions = replaced
+        } else if !outcome.added.isEmpty {
+            let known = Set(versions.map(\.id))
+            versions += outcome.added.filter { !known.contains($0.id) }
+            versions.sort { $0.date < $1.date }
         }
+        if outcome.replacedHistory != nil || !outcome.added.isEmpty {
+            history = History(versions: versions)
+            if let viewing, viewing >= history.versions.count { self.viewing = nil }
+            if isSearchOpen { setQuery(query) }
+        }
+        if outcome.text != snapshot {
+            text = text == snapshot ? outcome.text : LineMerge.merge(base: snapshot, ours: text, theirs: outcome.text)
+            try? folder.writeNote(text)
+        }
+    }
+
+    private func keepLocalVersion(_ text: String) {
+        guard versions.last?.text != text else { return }
+        let version = Version(id: "local-\(UUID().uuidString)", date: .now, text: text)
+        versions.append(version)
+        _ = try? folder.appendHistory([version])
+        history = History(versions: versions)
     }
 
     private func observeApp() {
         let center = NotificationCenter.default
-        _ = center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self, Date.now.timeIntervalSince(self.lastSync) > 60 else { return }
-                Task { await self.sync() }
-            }
-        }
-        _ = center.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                Task { await self.sync() }
-            }
-        }
         _ = center.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                let text = self.text
-                self.store.runNow { repository in
-                    try? repository.write(text)
-                    _ = try? repository.commit()
-                }
+                if self.isLoaded { try? self.folder.writeNote(self.text) }
+            }
+        }
+        // Coming back to Trope: look for what other devices pushed.
+        _ = center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                Task { await self.pull() }
             }
         }
         // Esc closes search, then returns to now.
@@ -258,54 +316,43 @@ final class AppModel {
 
     // MARK: - GitHub
 
-    /// Asks for a repository and syncs the note to it from now on. With gh
-    /// signed in, a name is enough and a missing repository is created
-    /// private; otherwise it takes any git address.
-    func connectGitHub() {
-        let github = GitHub.find()
-        let login = github?.login()
-        let alert = NSAlert()
-        alert.messageText = "Sync with GitHub"
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 22))
-        if let login {
-            alert.informativeText = "Notes go to a private repository under \(login). It is created if it doesn't exist."
-            field.stringValue = "\(login)/notes"
-        } else {
-            alert.informativeText = "Paste the address of an empty repository, such as git@github.com:you/notes.git."
-            field.placeholderString = "git@github.com:you/notes.git"
-        }
-        alert.accessoryView = field
-        alert.addButton(withTitle: "Connect")
-        alert.addButton(withTitle: "Cancel")
-        alert.window.initialFirstResponder = field
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        let input = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !input.isEmpty else { return }
-
-        let text = self.text
+    /// Signs in with a code typed on github.com, picks (or creates) a private
+    /// repository, and connects: an empty repository gets this note and its
+    /// history; otherwise the repository's note replaces this one.
+    func logIn() {
         Task {
             do {
-                let url = try await store.run { repository -> String in
-                    let isAddress = input.contains(":") || input.hasPrefix("/")
-                    let url: String
-                    if !isAddress, let github, login != nil {
-                        url = try github.privateRepository(input)
-                    } else {
-                        url = input
-                    }
-                    try repository.write(text)
-                    try repository.commit()
-                    try repository.connect(to: url)
-                    return url
+                let code = try await DeviceLogin.start()
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(code.userCode, forType: .string)
+                let ask = NSAlert()
+                ask.messageText = "Log in with GitHub"
+                ask.informativeText = "Enter this code on GitHub (it's copied):\n\n\(code.userCode)"
+                ask.addButton(withTitle: "Open GitHub")
+                ask.addButton(withTitle: "Cancel")
+                guard ask.runModal() == .alertFirstButtonReturn else { return }
+                NSWorkspace.shared.open(code.verificationURL)
+
+                let token = try await DeviceLogin.token(for: code)
+                let api = GitHubAPI(token: token)
+                let user = try await api.user()
+                NSApp.activate()
+                guard let name = askRepository(suggesting: "\(user.login)/notes") else { return }
+                let repository: GitHubAPI.Repository
+                if let existing = try await api.repository(name) {
+                    repository = existing
+                } else {
+                    repository = try await api.createPrivateRepository(String(name.split(separator: "/").last ?? Substring(name)))
                 }
-                remote = url
-                await sync()
+                try TokenStore.save(token)
+                try await connect(api: api, token: token, repository: repository, user: user)
+
                 let done = NSAlert()
-                done.messageText = "Synced with \(GitHub.displayName(of: url))"
-                done.informativeText = "The note and its whole history are there now, and every save goes there too."
+                done.messageText = "Synced with \(repository.fullName)"
+                done.informativeText = "Trope sends the note at launch, on quit, on ⌘S and every few hours, and brings in changes from your other devices."
                 done.runModal()
             } catch {
-                let failed = NSAlert(error: error)
+                let failed = NSAlert()
                 failed.messageText = "Couldn't connect to GitHub"
                 failed.informativeText = error.localizedDescription
                 failed.runModal()
@@ -313,14 +360,59 @@ final class AppModel {
         }
     }
 
+    private func connect(api: GitHubAPI, token: String, repository: GitHubAPI.Repository, user: GitHubAPI.User) async throws {
+        let state = SyncState(
+            repository: repository.fullName, branch: repository.defaultBranch,
+            authorName: user.name ?? user.login, authorEmail: user.email
+        )
+        let note = GitHubNote(api: api, state: state)
+        // A Mac that kept its notes in git sends that history as it is, in one go.
+        let root = folder.root
+        if try await note.head(ifNoneMatch: nil) == .empty,
+           FileManager.default.fileExists(atPath: root.appending(path: ".git").path) {
+            try await Task.detached {
+                try GitRepository(root: root).pushHistory(toGitHub: repository.fullName, branch: repository.defaultBranch, token: token)
+            }.value
+        }
+        let syncer = Syncer(folder: folder, remote: note, state: state)
+        let snapshot = text
+        apply(try await syncer.connect(localText: snapshot), snapshot: snapshot)
+        self.syncer = syncer
+        remote = repository.fullName
+        await push()
+    }
+
+    private func askRepository(suggesting name: String) -> String? {
+        let alert = NSAlert()
+        alert.messageText = "Which repository?"
+        alert.informativeText = "A private repository is created if it doesn't exist."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 22))
+        field.stringValue = name
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Connect")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        let value = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? nil : value
+    }
+
+    func logOut() {
+        TokenStore.delete()
+        try? folder.writeState(nil)
+        syncer = nil
+        remote = nil
+        status = .ok
+    }
+
     func openOnGitHub() {
-        guard let remote, let url = GitHub.webURL(of: remote) else { return }
+        guard let remote, let url = URL(string: "https://github.com/\(remote)") else { return }
         NSWorkspace.shared.open(url)
     }
 
     // MARK: - Folder
 
-    private static func folder() -> URL {
+    private static func folderURL() -> URL {
         if let path = ProcessInfo.processInfo.environment["TROPE_DIR"] {
             return URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
         }

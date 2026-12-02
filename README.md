@@ -5,9 +5,11 @@ A plain-text note, a timeline, search, and sync.
 - **Note.** One text file. The app opens at its end.
 - **Timeline.** A column of short dashes on the right, shown when you point at it: one per day the note changed, the last one now, the day on screen darker. Hover for the date; click or drag to see the note as it was that day. Back to now at the bottom, or `Esc`, returns.
 - **Search.** `⌘F` searches the note and every earlier version of it. Click a result to open it.
-- **Sync.** The note is `~/Trope/note.txt` in a git repository. It is committed 30 seconds after you stop typing, when you switch away, and on `⌘S`. **File → Sync with GitHub…** connects a repository once: with the GitHub CLI (`gh`) signed in, a name is enough and a missing repository is created private; otherwise paste any git address. From then on the same moments pull and push, over your own SSH key. Lines added on two devices at once both survive (`note.txt merge=union`).
-
-  The repository holds `note.txt` on `main` and nothing Mac-specific, so the iPhone app can sync the same file through the GitHub API.
+- **Sync.** The note is `note.txt` in `~/Trope`, written as you type; `.trope/` beside it keeps every version (for the timeline and search) and where sync stands. **File → Log In with GitHub…** signs in with a code typed on github.com and connects a private repository (created if missing). An empty repository gets this note and its history; otherwise the repository's note replaces this one.
+  - **Push** — a version is saved and sent at launch, on quit, on `⌘S`, and every 3 hours while open (Settings, `⌘,`). Not on every pause or app switch.
+  - **Pull** — while Trope is in front it looks for changes from other devices every minute and whenever you come back to it. Looking costs nothing when there are none; pulling never commits.
+  - **Merging** — line by line against the last version both devices agreed on: lines added anywhere are kept, a line deleted on one device and untouched on the other is deleted, and if both changed the same line differently both versions stay.
+  - Everything goes through the GitHub REST API, the same code on the Mac and the iPhone. A Mac that kept its notes in git sends that history once with git on first connect.
 
 **View → Appearance** keeps Trope light or dark, or follows the system.
 

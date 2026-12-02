@@ -45,6 +45,11 @@ enum Debug {
         case "open":
             model.setQuery(argument)
             if let hit = model.hits.first(where: { !$0.isCurrent }) { model.open(hit) }
+        case "quitafter":
+            // From a run loop timer, like a real ⌘Q, not from inside a task.
+            Timer.scheduledTimer(withTimeInterval: Double(argument) ?? 1, repeats: false) { _ in
+                MainActor.assumeIsolated { NSApp.terminate(nil) }
+            }
         case "type":
             model.edited(model.text + argument.replacingOccurrences(of: "\\n", with: "\n"))
         default:
