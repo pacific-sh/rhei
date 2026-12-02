@@ -13,6 +13,9 @@ enum Style {
     static let column: CGFloat = ("0" as NSString).size(withAttributes: [.font: font]).width * 80
     static let minSideMargin: CGFloat = 32
     static let topMargin: CGFloat = 48
+    /// The strip along the top that moves the window and holds its buttons.
+    /// Shorter than the top margin, so text at rest never sits in it.
+    static let header: CGFloat = 40
 
     /// Warm paper in light mode, near-black in dark; the text is softened in
     /// dark so it does not glare.
@@ -184,5 +187,27 @@ final class ColumnTextView: NSTextView {
             container.size = NSSize(width: width, height: .greatestFiniteMagnitude)
         }
         super.setFrameSize(newSize)
+    }
+
+    // The header moves the window, so the pointer there is an arrow, not a caret.
+
+    override func resetCursorRects() {
+        var rect = visibleRect
+        rect.origin.y += Style.header
+        rect.size.height = max(0, rect.height - Style.header)
+        addCursorRect(rect, cursor: .iBeam)
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        if isInHeader(event) { NSCursor.arrow.set() } else { super.mouseMoved(with: event) }
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        if isInHeader(event) { NSCursor.arrow.set() } else { super.cursorUpdate(with: event) }
+    }
+
+    private func isInHeader(_ event: NSEvent) -> Bool {
+        guard let window else { return false }
+        return window.frame.height - event.locationInWindow.y < Style.header
     }
 }

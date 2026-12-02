@@ -43,7 +43,7 @@ struct ContentView: View {
         }
         .overlay(alignment: .top) {
             WindowDragArea()
-                .frame(height: 28)
+                .frame(height: Style.header)
                 .padding(.trailing, 40)
         }
         .overlay(alignment: .topLeading) { WindowButtons() }

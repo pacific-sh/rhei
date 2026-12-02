@@ -40,7 +40,8 @@ struct WindowButtons: View {
         }
         .opacity(hovering ? 1 : 0)
         .animation(.easeOut(duration: 0.15), value: hovering)
-        .padding(EdgeInsets(top: 20, leading: 20, bottom: 20, trailing: 20))
+        // Centred in the header.
+        .padding(EdgeInsets(top: Style.header / 2 - 6, leading: 20, bottom: Style.header / 2 - 6, trailing: 20))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
     }
@@ -68,6 +69,20 @@ struct WindowDragArea: NSViewRepresentable {
 
 private final class DragView: NSView {
     override var mouseDownCanMoveWindow: Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.cursorUpdate, .activeAlways, .inVisibleRect], owner: self))
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        NSCursor.arrow.set()
+    }
+
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .arrow)
+    }
 
     override func mouseDown(with event: NSEvent) {
         window?.performDrag(with: event)
