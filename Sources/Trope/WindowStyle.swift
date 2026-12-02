@@ -19,6 +19,7 @@ private final class WindowStyleView: NSView {
         window.titlebarAppearsTransparent = true
         window.styleMask.insert(.fullSizeContentView)
         window.titlebarSeparatorStyle = .none
+        window.backgroundColor = Style.background
         window.isMovableByWindowBackground = false
         for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
             window.standardWindowButton(kind)?.isHidden = true

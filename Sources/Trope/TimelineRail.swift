@@ -102,10 +102,10 @@ private struct DateLabel: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 11, weight: .medium))
+            .font(.system(size: 11, design: .monospaced))
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(Capsule().fill(Color(nsColor: .windowBackgroundColor)))
+            .background(Capsule().fill(Color(nsColor: Style.background)))
             .overlay(Capsule().strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5))
             .fixedSize()
             .padding(.trailing, 2)

@@ -26,15 +26,16 @@ struct ContentView: View {
                 }
 
             }
+            // Inside the text column, so the rail's date label stays on top.
+            .overlay(alignment: .top) { EdgeFade(edge: .top) }
+            .overlay(alignment: .bottom) { EdgeFade(edge: .bottom) }
             TimelineRail(model: model)
                 .frame(width: 40)
         }
-        .overlay(alignment: .top) { EdgeFade(edge: .top) }
-        .overlay(alignment: .bottom) { EdgeFade(edge: .bottom) }
         .overlay(alignment: .bottomLeading) {
             if case .failed(let message) = model.status {
                 Text(message)
-                    .font(.system(size: 11))
+                    .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(.red)
                     .lineLimit(1)
                     .padding(8)
@@ -54,7 +55,7 @@ struct ContentView: View {
                     .padding(.trailing, 60)
             }
         }
-        .background(Color(nsColor: .textBackgroundColor))
+        .background(Color(nsColor: Style.background))
         .ignoresSafeArea()
         .frame(minWidth: 420, minHeight: 320)
     }
@@ -66,14 +67,13 @@ private struct EdgeFade: View {
     let edge: VerticalEdge
 
     var body: some View {
-        let background = Color(nsColor: .textBackgroundColor)
+        let background = Color(nsColor: Style.background)
         LinearGradient(
             colors: [background, background.opacity(0)],
             startPoint: edge == .top ? .top : .bottom,
             endPoint: edge == .top ? .bottom : .top
         )
         .frame(height: Style.topMargin)
-        .padding(.trailing, 40)
         .allowsHitTesting(false)
     }
 }

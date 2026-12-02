@@ -1,32 +1,44 @@
 import AppKit
 import SwiftUI
 
-/// Shared by the editor and the past view, so switching between now and
-/// the past does not move the text.
+/// The look, after Hundred Rabbits' Left: a small monospaced font, muted
+/// greys, and the text column set a quarter of the way in from the left.
 @MainActor
 enum Style {
-    static let fontSize: CGFloat = 15
-    static let font = NSFont.systemFont(ofSize: fontSize)
-    static let lineHeightMultiple: CGFloat = 1.35
-    /// Width of the text column.
-    static let column: CGFloat = 640
+    static let fontSize: CGFloat = 13
+    static let font = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
+    /// Left's line height: the font size plus 8.
+    static let lineHeight: CGFloat = fontSize + 8
+    /// 80 characters wide.
+    static let column: CGFloat = ("0" as NSString).size(withAttributes: [.font: font]).width * 80
     static let minSideMargin: CGFloat = 32
     static let topMargin: CGFloat = 48
-    /// NSTextView's default line fragment padding.
-    static let linePadding: CGFloat = 5
+
+    static let background = NSColor(name: nil) { appearance in
+        appearance.isDark ? NSColor(white: 0x22 / 255, alpha: 1) : NSColor(white: 0xE0 / 255, alpha: 1)
+    }
+    static let text = NSColor(name: nil) { appearance in
+        appearance.isDark ? NSColor(white: 0xEE / 255, alpha: 1) : NSColor(white: 0x22 / 255, alpha: 1)
+    }
+    static let faint = NSColor(white: 0x88 / 255, alpha: 1)
 
     static var paragraph: NSParagraphStyle {
         let style = NSMutableParagraphStyle()
-        style.lineHeightMultiple = lineHeightMultiple
+        style.minimumLineHeight = lineHeight
+        style.maximumLineHeight = lineHeight
         return style
     }
 
     static var attributes: [NSAttributedString.Key: Any] {
-        [.font: font, .foregroundColor: NSColor.labelColor, .paragraphStyle: paragraph]
+        [.font: font, .foregroundColor: text, .paragraphStyle: paragraph]
     }
 }
 
-/// Plain text in a centred column. Read-only when showing the past.
+private extension NSAppearance {
+    var isDark: Bool { bestMatch(from: [.aqua, .darkAqua]) == .darkAqua }
+}
+
+/// Plain text in a column. Read-only when showing the past.
 struct NoteEditor: NSViewRepresentable {
     let text: String
     let command: EditorCommand?
@@ -54,7 +66,7 @@ struct NoteEditor: NSViewRepresentable {
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
         textView.autoresizingMask = [.width]
-        textView.textContainer?.widthTracksTextView = true
+        textView.textContainer?.widthTracksTextView = false
 
         textView.isRichText = false
         textView.importsGraphics = false
@@ -111,14 +123,25 @@ struct NoteEditor: NSViewRepresentable {
         case .end:
             let end = NSRange(location: (textView.string as NSString).length, length: 0)
             textView.setSelectedRange(end)
-            if let container = textView.textContainer {
-                textView.layoutManager?.ensureLayout(for: container)
-            }
-            textView.scrollToEndOfDocument(nil)
+            scrollToEnd(textView, attempts: 20)
         case .select(let range):
             textView.setSelectedRange(range)
             textView.scrollRangeToVisible(range)
         }
+    }
+
+    /// At launch the view may not have its size yet; wait for it, or the
+    /// scroll lands on a layout that is about to change.
+    private static func scrollToEnd(_ textView: NSTextView, attempts: Int) {
+        let laidOut = textView.frame.width > 0 && (textView.enclosingScrollView?.contentView.bounds.height ?? 0) > 0
+        guard laidOut || attempts == 0 else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { scrollToEnd(textView, attempts: attempts - 1) }
+            return
+        }
+        if let container = textView.textContainer {
+            textView.layoutManager?.ensureLayout(for: container)
+        }
+        textView.scrollToEndOfDocument(nil)
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {
@@ -136,12 +159,16 @@ struct NoteEditor: NSViewRepresentable {
     }
 }
 
-/// Keeps the text in a centred column however wide the window is.
+/// Keeps the text in a column a quarter of the way in, however wide the window is.
 final class ColumnTextView: NSTextView {
     override func setFrameSize(_ newSize: NSSize) {
-        let side = max(Style.minSideMargin, (newSize.width - Style.column) / 2)
-        let inset = NSSize(width: side, height: Style.topMargin)
+        let left = max(Style.minSideMargin, newSize.width * 0.25)
+        let inset = NSSize(width: left, height: Style.topMargin)
         if textContainerInset != inset { textContainerInset = inset }
+        let width = max(100, min(Style.column, newSize.width - left - Style.minSideMargin))
+        if let container = textContainer, container.size.width != width {
+            container.size = NSSize(width: width, height: .greatestFiniteMagnitude)
+        }
         super.setFrameSize(newSize)
     }
 }

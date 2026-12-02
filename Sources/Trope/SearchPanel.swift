@@ -14,7 +14,7 @@ struct SearchPanel: View {
                 set: { model.setQuery($0); selection = 0 }
             ))
             .textFieldStyle(.plain)
-            .font(.system(size: 15))
+            .font(.system(size: 13, design: .monospaced))
             .focused($focused)
             .onSubmit { open(selection) }
             .onKeyPress(.downArrow) { move(1); return .handled }
@@ -32,7 +32,7 @@ struct SearchPanel: View {
                                 Spacer(minLength: 8)
                                 Text(date(hit)).foregroundStyle(.secondary)
                             }
-                            .font(.system(size: 13))
+                            .font(.system(size: 12, design: .monospaced))
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
                             .background(
@@ -51,7 +51,7 @@ struct SearchPanel: View {
         .frame(width: 540)
         .background(
             RoundedRectangle(cornerRadius: 10)
-                .fill(Color(nsColor: .windowBackgroundColor))
+                .fill(Color(nsColor: Style.background))
                 .shadow(color: .black.opacity(0.15), radius: 20, y: 8)
         )
         .onAppear { focused = true }
