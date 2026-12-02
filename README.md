@@ -11,6 +11,8 @@ A plain-text note, a timeline, search, and sync.
   git -C ~/Trope remote add origin git@github.com:<you>/notes.git
   ```
 
+**View → Appearance** keeps Trope light or dark, or follows the system.
+
 ## Run
 
 ```sh
