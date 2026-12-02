@@ -14,7 +14,7 @@ final class AppModel {
     private(set) var history = History.empty
     /// The version on screen, or nil for now (editable).
     private(set) var viewing: Int?
-    var isSearchOpen = false
+    private(set) var isSearchOpen = false
     private(set) var query = ""
     private(set) var hits: [History.Hit] = []
     private(set) var status = Status.ok
@@ -75,15 +75,14 @@ final class AppModel {
             text = try folder.readNote()
             versions = try folder.readHistory()
             history = History(versions: versions)
-            let token = Self.token()
-            if token != nil {
+            if let token = Self.token() {
                 account = UserDefaults.standard.string(forKey: Self.loginKey)
-            }
-            if let state = folder.readState(), let token {
-                syncer = Syncer(folder: folder, remote: GitHubNote(api: GitHubAPI(token: token), state: state), state: state)
-                remote = state.repository
-                lastSynced = state.lastSynced
-                baseText = state.baseText
+                if let state = folder.readState() {
+                    syncer = Syncer(folder: folder, remote: GitHubNote(api: GitHubAPI(token: token), state: state), state: state)
+                    remote = state.repository
+                    lastSynced = state.lastSynced
+                    baseText = state.baseText
+                }
             }
             isLoaded = true
             editorCommand = EditorCommand(.end)
@@ -100,8 +99,8 @@ final class AppModel {
     /// The first time this version runs on a folder that was a git
     /// repository, its commits become the history.
     private func importGitHistoryIfNeeded() async throws {
+        guard !folder.hasHistory, isGitRepository else { return }
         let root = folder.root
-        guard !folder.hasHistory, FileManager.default.fileExists(atPath: root.appending(path: ".git").path) else { return }
         let versions = try await Task.detached { try GitRepository(root: root).versions() }.value
         try folder.writeHistory(versions)
     }
@@ -414,9 +413,8 @@ final class AppModel {
                 authorName: user.name ?? user.login, authorEmail: user.email
             )
             let note = GitHubNote(api: api, state: state)
-            let root = folder.root
-            if try await note.head(ifNoneMatch: nil) == .empty,
-               FileManager.default.fileExists(atPath: root.appending(path: ".git").path) {
+            if try await note.head(ifNoneMatch: nil) == .empty, isGitRepository {
+                let root = folder.root
                 try await Task.detached {
                     try GitRepository(root: root).pushHistory(toGitHub: repository.fullName, branch: repository.defaultBranch, token: token)
                 }.value
@@ -473,6 +471,11 @@ final class AppModel {
     }
 
     // MARK: - Folder
+
+    /// Earlier versions kept the note in a git repository.
+    private var isGitRepository: Bool {
+        FileManager.default.fileExists(atPath: folder.root.appending(path: ".git").path)
+    }
 
     private static func folderURL() -> URL {
         if let path = ProcessInfo.processInfo.environment["RHEI_DIR"] {
