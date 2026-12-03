@@ -3,8 +3,6 @@ import Foundation
 /// Signing in with a code typed on github.com: the same on the Mac and the
 /// iPhone, and no secret in the app.
 public enum DeviceLogin {
-    public static let clientID = "Ov23liVhbwqsHdFOYD0L"
-
     public struct Code: Sendable {
         public let userCode: String
         public let verificationURL: URL
@@ -29,10 +27,10 @@ public enum DeviceLogin {
     private static let slowDownStep = 5
 
     public static func start() async throws -> Code {
-        let reply = try await post(
-            "https://github.com/login/device/code",
-            ["client_id": clientID, "scope": "repo"]
-        )
+        let reply = try await post(GitHubApp.deviceCodeURL, [
+            "client_id": GitHubApp.clientID,
+            "scope": GitHubApp.scope,
+        ])
 
         return try code(from: reply)
     }
@@ -43,10 +41,10 @@ public enum DeviceLogin {
         while true {
             try await Task.sleep(for: .seconds(pollingInterval))
 
-            let reply = try await post("https://github.com/login/oauth/access_token", [
-                "client_id": clientID,
+            let reply = try await post(GitHubApp.accessTokenURL, [
+                "client_id": GitHubApp.clientID,
                 "device_code": code.deviceCode,
-                "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+                "grant_type": GitHubApp.deviceCodeGrantType,
             ])
 
             switch answer(from: reply) {

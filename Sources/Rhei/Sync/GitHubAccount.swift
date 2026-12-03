@@ -6,8 +6,6 @@ import RheiSync
 
 @MainActor @Observable
 final class GitHubAccount {
-    private static let loginKey = "githubLogin"
-
     private(set) var login: String?
     private(set) var repositories: [GitHubAPI.Repository] = []
     private(set) var api: GitHubAPI?
@@ -16,7 +14,7 @@ final class GitHubAccount {
         guard let savedToken = TokenStore.load() else { return }
 
         api = GitHubAPI(token: savedToken)
-        login = UserDefaults.standard.string(forKey: Self.loginKey)
+        login = UserDefaults.standard.string(forKey: Preferences.githubLogin)
     }
 
     func signIn(with code: DeviceLogin.Code) async throws {
@@ -25,7 +23,7 @@ final class GitHubAccount {
         let user = try await api.user()
 
         try TokenStore.save(token)
-        UserDefaults.standard.set(user.login, forKey: Self.loginKey)
+        UserDefaults.standard.set(user.login, forKey: Preferences.githubLogin)
 
         self.api = api
         login = user.login
@@ -36,7 +34,7 @@ final class GitHubAccount {
 
         if isSignedIn {
             TokenStore.delete()
-            UserDefaults.standard.removeObject(forKey: Self.loginKey)
+            UserDefaults.standard.removeObject(forKey: Preferences.githubLogin)
         }
 
         api = nil
