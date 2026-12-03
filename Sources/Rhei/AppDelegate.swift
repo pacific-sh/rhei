@@ -5,9 +5,21 @@ import Carbon.HIToolbox
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private static let longestWaitForPushBeforeQuit: Duration = .seconds(10)
 
-    let model = AppModel()
+    let note: Note
+    let store: NoteStore
+    let navigation: Navigation
 
     private var isWaitingForPushBeforeQuit = false
+
+    override init() {
+        let note = Note()
+
+        self.note = note
+        store = NoteStore(note: note)
+        navigation = Navigation(note: note)
+
+        super.init()
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         showInDockEvenWithoutAppBundle()
@@ -15,13 +27,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         closeSearchOrReturnToNowOnEscape()
 
         Task {
-            await model.start()
+            await store.start(whenLoaded: navigation.moveToEndOfNote)
         }
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
         Task {
-            await model.pullRemoteChanges()
+            await store.pullRemoteChanges()
         }
     }
 
@@ -30,13 +42,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard model.isLoaded else { return .terminateNow }
+        guard note.isLoaded else { return .terminateNow }
         guard !isWaitingForPushBeforeQuit else { return .terminateLater }
-        guard model.persistDraft() else { return .terminateCancel }
+        guard store.persistDraft() else { return .terminateCancel }
 
         isWaitingForPushBeforeQuit = true
 
-        let push = model.saveNow()
+        let push = store.saveNow()
         let deadline = Task { try? await Task.sleep(for: Self.longestWaitForPushBeforeQuit) }
 
         Task {
@@ -50,7 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
             isWaitingForPushBeforeQuit = false
 
-            let hasSavedWhatWasTypedMeanwhile = model.persistDraft()
+            let hasSavedWhatWasTypedMeanwhile = store.persistDraft()
 
             sender.reply(toApplicationShouldTerminate: hasSavedWhatWasTypedMeanwhile)
         }
@@ -65,10 +77,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func closeSearchOrReturnToNowOnEscape() {
-        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [model] keyDown in
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [navigation] keyDown in
             let isEscape = Int(keyDown.keyCode) == kVK_Escape
             let hasNoModifiers = keyDown.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty
-            let wasHandled = isEscape && hasNoModifiers && model.handleEscape()
+            let wasHandled = isEscape && hasNoModifiers && navigation.handleEscape()
 
             return wasHandled ? nil : keyDown
         }

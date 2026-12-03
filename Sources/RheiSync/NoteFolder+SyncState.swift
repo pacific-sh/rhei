@@ -4,14 +4,14 @@ extension NoteFolder {
     private static let stateFileName = "sync.json"
 
     public func readState() throws -> SyncState? {
-        try readMetadata(SyncState.self, from: Self.stateFileName)
+        try metadata.read(SyncState.self, from: Self.stateFileName)
     }
 
     public func writeState(_ state: SyncState) throws {
-        try writeMetadata(state, to: Self.stateFileName)
+        try metadata.write(state, to: Self.stateFileName)
     }
 
     public func removeState() throws {
-        try removeMetadata(Self.stateFileName)
+        try metadata.remove(Self.stateFileName)
     }
 }

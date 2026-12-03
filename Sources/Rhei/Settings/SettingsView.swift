@@ -1,11 +1,11 @@
 import SwiftUI
 
 struct SettingsView: View {
-    let model: AppModel
+    let store: NoteStore
 
     var body: some View {
         Form {
-            SyncSettings(model: model)
+            SyncSettings(store: store)
             AppearanceSettings()
         }
         .formStyle(.grouped)

@@ -14,20 +14,16 @@ public actor Syncer {
         public let history: History?
     }
 
-    private struct Change {
-        let text: String
-        let checkpoint: SyncState
-        let versionsToRecord: [Version]
-    }
-
-    private static let maximumConcurrentDownloads = 8
-
     public private(set) var state: SyncState
 
     private let folder: NoteFolder
     private let remote: any NoteRemote
     private let writeDraft: DraftWriter
     private var isRunning = false
+
+    private var exchange: RemoteExchange {
+        RemoteExchange(remote: remote, state: state, folder: folder)
+    }
 
     /// A live editor passes `writeDraft` to keep what was typed while the
     /// sync ran; without one the merged note goes straight to the folder.
@@ -38,15 +34,13 @@ public actor Syncer {
         self.writeDraft = writeDraft ?? { _, mergedNote in try folder.writeNote(mergedNote) }
     }
 
-    // MARK: Operations
-
     public func connect(localText: String, importedCommit: String? = nil) async throws -> Outcome {
         try beginExclusiveRun()
 
         defer { isRunning = false }
 
         let change = try await retryingOnceIfRemoteMoved {
-            try await openRemoteNote(draft: localText, importedCommit: importedCommit)
+            try await exchange.opening(draft: localText, importedCommit: importedCommit)
         }
 
         let previousState = try folder.readState()
@@ -71,7 +65,7 @@ public actor Syncer {
 
         defer { isRunning = false }
 
-        let change = try await retryingOnceIfRemoteMoved { () -> Change? in
+        let change = try await retryingOnceIfRemoteMoved { () -> SyncChange? in
             let incomingChange = try await incomingChange(to: localText)
             let note = incomingChange?.text ?? localText
             let checkpoint = incomingChange?.checkpoint ?? state
@@ -81,7 +75,7 @@ public actor Syncer {
                 return incomingChange
             }
 
-            return try await upload(
+            return try await exchange.upload(
                 note, replacing: checkpoint.baseBlob, after: incomingChange?.versionsToRecord ?? []
             )
         }
@@ -93,38 +87,21 @@ public actor Syncer {
         return try await persist(change, draftAtStart: localText)
     }
 
-    // MARK: Steps
-
-    private func incomingChange(to draft: String) async throws -> Change? {
-        switch try await remote.head(ifNoneMatch: state.etag) {
-        case .unchanged:
+    private func incomingChange(to draft: String) async throws -> SyncChange? {
+        switch try await exchange.incoming(mergedInto: draft) {
+        case .nothing:
             return nil
 
-        case .empty:
-            let branchHasDisappeared = state.baseCommit != nil
-
-            if branchHasDisappeared {
-                throw SyncError.missingBranch
-            }
-
-            return nil
-
-        case .at(let headCommit, let etag) where headCommit == state.baseCommit:
+        case .nothingNew(let etag):
             try rememberEtag(etag)
 
             return nil
 
-        case .at(let headCommit, let etag):
-            let noteAtHead = try await remote.file(at: headCommit)
-            let mergedNote = LineMerge.merge(base: state.baseText, ours: draft, theirs: noteAtHead?.text ?? "")
-            let newVersions = try await download(after: state.baseCommit)
-            let checkpoint = checkpoint(at: headCommit, file: noteAtHead, etag: etag)
-
-            return Change(text: mergedNote, checkpoint: checkpoint, versionsToRecord: newVersions)
+        case .change(let change):
+            return change
         }
     }
 
-    /// The etag lets the next check of an unchanged repository cost nothing.
     private func rememberEtag(_ etag: String?) throws {
         guard etag != state.etag else { return }
 
@@ -135,74 +112,8 @@ public actor Syncer {
         state = stateWithEtag
     }
 
-    private func openRemoteNote(draft: String, importedCommit: String?) async throws -> Change {
-        guard case .at(let headCommit, let etag) = try await remote.head(ifNoneMatch: nil) else {
-            return try await upload(draft, replacing: nil, after: [])
-        }
-
-        let noteAtHead = try await remote.file(at: headCommit)
-        let remoteVersions = try await download(after: nil)
-
-        let note = try await noteToStartWith(
-            draft: draft, noteAtHead: noteAtHead, headCommit: headCommit, importedCommit: importedCommit
-        )
-
-        if let noteAtHead, noteAtHead.text == note {
-            let checkpoint = checkpoint(at: headCommit, file: noteAtHead, etag: etag)
-
-            return Change(text: note, checkpoint: checkpoint, versionsToRecord: remoteVersions)
-        }
-
-        return try await upload(note, replacing: noteAtHead?.blob, after: remoteVersions)
-    }
-
-    private func noteToStartWith(
-        draft: String, noteAtHead: RemoteFile?, headCommit: String, importedCommit: String?
-    ) async throws -> String {
-        let headIsHistoryThisDeviceJustSent = importedCommit == headCommit
-
-        if headIsHistoryThisDeviceJustSent {
-            return draft
-        }
-
-        if let importedCommit {
-            let noteThisDeviceSent = try await remote.file(at: importedCommit)
-
-            return LineMerge.merge(base: noteThisDeviceSent?.text ?? "", ours: draft, theirs: noteAtHead?.text ?? "")
-        }
-
-        let noteInRepositoryReplacesDraft = noteAtHead?.text ?? draft
-
-        return noteInRepositoryReplacesDraft
-    }
-
-    private func upload(
-        _ text: String, replacing blob: String?, after downloadedVersions: [Version]
-    ) async throws -> Change {
-        let pushed = try await remote.put(text, replacing: blob, date: .now)
-        let pushedFile = RemoteFile(text: text, blob: pushed.blob)
-        let pushedVersion = Version(id: pushed.commit, date: pushed.date, text: text)
-
-        return Change(
-            text: text,
-            checkpoint: checkpoint(at: pushed.commit, file: pushedFile, etag: nil),
-            versionsToRecord: downloadedVersions + [pushedVersion]
-        )
-    }
-
-    private func checkpoint(at commit: String, file: RemoteFile?, etag: String?) -> SyncState {
-        var checkpoint = state
-        checkpoint.baseCommit = commit
-        checkpoint.baseBlob = file?.blob
-        checkpoint.baseText = file?.text ?? ""
-        checkpoint.etag = etag
-        checkpoint.lastSynced = .now
-
-        return checkpoint
-    }
-
     private func persist(
-        _ change: Change, draftAtStart: String, replacing previousState: SyncState? = nil
+        _ change: SyncChange, draftAtStart: String, replacing previousState: SyncState? = nil
     ) async throws -> Outcome {
         let versions = try folder.appendHistory(change.versionsToRecord)
         let isSwitchingRepository = previousState.map { !$0.hasSameRemote(as: change.checkpoint) } ?? false
@@ -238,54 +149,6 @@ public actor Syncer {
             try Task.checkCancellation()
 
             return try await attempt()
-        }
-    }
-
-    private func download(after commit: String?) async throws -> [Version] {
-        let knownIDs = Set(try folder.readHistory().map(\.id))
-        let unknownCommits = try await remote.commits(after: commit).filter { !knownIDs.contains($0.sha) }
-        let remote = self.remote
-
-        let downloadVersion: @Sendable (RemoteCommit) async throws -> Version? = { commit in
-            let note = try await remote.file(at: commit.sha)
-
-            return note.map { Version(id: commit.sha, date: commit.date, text: $0.text) }
-        }
-
-        var versions: [Version] = []
-
-        try await withThrowingTaskGroup(of: Version?.self) { downloads in
-            var remainingCommits = unknownCommits.makeIterator()
-
-            for _ in 0..<Self.maximumConcurrentDownloads {
-                guard let commit = remainingCommits.next() else { break }
-
-                downloads.addTask { try await downloadVersion(commit) }
-            }
-
-            while let version = try await downloads.next() {
-                if let version {
-                    versions.append(version)
-                }
-
-                if let commit = remainingCommits.next() {
-                    downloads.addTask { try await downloadVersion(commit) }
-                }
-            }
-        }
-
-        return versions.sorted { $0.date < $1.date }
-    }
-}
-
-private enum SyncError: LocalizedError {
-    case alreadyRunning
-    case missingBranch
-
-    var errorDescription: String? {
-        switch self {
-        case .alreadyRunning: "Another sync is in progress."
-        case .missingBranch: "The connected branch could not be found."
         }
     }
 }

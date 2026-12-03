@@ -52,8 +52,6 @@ final class ColumnTextView: NSTextView {
         super.setFrameSize(newSize)
     }
 
-    // MARK: Caret
-
     override func updateInsertionPointStateAndRestartTimer(_ restartFlag: Bool) {
         super.updateInsertionPointStateAndRestartTimer(restartFlag)
 
@@ -81,8 +79,6 @@ final class ColumnTextView: NSTextView {
             )
         }
     }
-
-    // MARK: Pointer
 
     /// On a past day the bottom margin holds "Back to now", so the pointer
     /// is an arrow there, as it is in the header that moves the window.

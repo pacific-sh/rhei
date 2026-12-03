@@ -2,7 +2,7 @@ import Foundation
 @testable import RheiSync
 
 /// GitHub in memory: one branch, one file.
-actor FakeRemote: NoteRemote {
+actor FakeRemote {
     struct Commit {
         let sha = UUID().uuidString
         let date: Date
@@ -12,12 +12,12 @@ actor FakeRemote: NoteRemote {
         var blob: String? { text.map(FakeRemote.blob) }
     }
 
-    private(set) var commits: [Commit] = []
-    private(set) var successfulPuts = 0
-    private(set) var putAttempts = 0
+    var commits: [Commit] = []
+    var successfulPuts = 0
+    var putAttempts = 0
 
-    private var errorsForNextPuts: [any Error] = []
-    private var textPushedElsewhereBeforeNextPut: String?
+    var errorsForNextPuts: [any Error] = []
+    var textPushedElsewhereBeforeNextPut: String?
 
     var text: String? { commits.last?.text }
 
@@ -39,12 +39,12 @@ actor FakeRemote: NoteRemote {
         errorsForNextPuts = errors
     }
 
-    private static func blob(_ text: String) -> String {
+    static func blob(_ text: String) -> String {
         "b\(text.hashValue)"
     }
+}
 
-    // MARK: NoteRemote
-
+extension FakeRemote: NoteRemote {
     func head(ifNoneMatch etag: String?) async throws -> RemoteHead {
         guard let headCommit = commits.last else { return .empty }
 

@@ -3,28 +3,31 @@ import SwiftUI
 struct ContentView: View {
     private static let timelineWidth: CGFloat = 40
 
-    let model: AppModel
+    let note: Note
+    let store: NoteStore
+    let navigation: Navigation
 
     var body: some View {
-        let isShowingNow = model.pastVersion == nil
+        let isShowingNow = navigation.pastVersion == nil
+        let isEditable = note.isLoaded && !store.isChangingRepository && isShowingNow
 
         ZStack(alignment: .top) {
             // Stays alive under a past version, so undo and scroll survive the look back.
             NoteEditor(
-                text: model.text,
-                command: model.editorCommand,
-                isEditable: model.isEditable,
-                onChange: model.noteChanged(to:)
+                text: note.text,
+                command: navigation.editorCommand,
+                isEditable: isEditable,
+                onChange: store.noteChanged(to:)
             )
             .opacity(isShowingNow ? 1 : 0)
             .allowsHitTesting(isShowingNow)
 
-            if let pastVersion = model.pastVersion {
-                NoteEditor(text: pastVersion.text, command: model.pastEditorCommand)
+            if let pastVersion = navigation.pastVersion {
+                NoteEditor(text: pastVersion.text, command: navigation.pastEditorCommand)
             }
         }
         .overlay(alignment: .trailing) {
-            TimelineRail(model: model)
+            TimelineRail(note: note, navigation: navigation)
                 .frame(width: Self.timelineWidth)
         }
         .overlay(alignment: .top) {
@@ -35,17 +38,17 @@ struct ContentView: View {
         }
         .overlay(alignment: .bottom) {
             if !isShowingNow {
-                BackToNow(action: model.returnToNow)
+                BackToNow(action: navigation.returnToNow)
                     .padding(16)
             }
         }
         .overlay(alignment: .bottomLeading) {
-            if let errorMessage = model.errorMessage {
+            if let errorMessage = store.errorMessage {
                 errorLine(errorMessage)
             }
         }
         .overlay(alignment: .top) {
-            if model.isSearchOpen {
+            if navigation.isSearchOpen {
                 searchOverNote
             }
         }
@@ -57,9 +60,9 @@ struct ContentView: View {
     private var searchOverNote: some View {
         ZStack(alignment: .top) {
             clickOutsideCatcher
-                .onTapGesture(perform: model.closeSearch)
+                .onTapGesture(perform: navigation.closeSearch)
 
-            SearchPanel(model: model)
+            SearchPanel(navigation: navigation)
                 .padding(.top, 40)
                 .padding(.horizontal, 20)
         }

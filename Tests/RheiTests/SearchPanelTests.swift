@@ -11,7 +11,8 @@ struct SearchPanelTests {
         let panelSideMargin: CGFloat = 20
         let widthLeftForPanel = narrowestWindowWidth - 2 * panelSideMargin
         let unusedFolder = NoteFolder(root: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
-        let panel = NSHostingController(rootView: SearchPanel(model: AppModel(folder: unusedFolder)))
+        let navigation = Navigation(note: Note(folder: unusedFolder))
+        let panel = NSHostingController(rootView: SearchPanel(navigation: navigation))
 
         let panelSize = panel.sizeThatFits(in: CGSize(width: widthLeftForPanel, height: 600))
 

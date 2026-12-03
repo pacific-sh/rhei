@@ -6,20 +6,21 @@ struct TimelineRail: View {
     private static let dashSize = CGSize(width: 20, height: 2)
     private static let clearanceFromEdgeFades: CGFloat = 36
 
-    let model: AppModel
+    let note: Note
+    let navigation: Navigation
 
     @State private var hoveredDash: Int?
     @State private var isPointerInRail = false
 
     var body: some View {
         let pastDays = self.pastDays
-        let selectedDash = dash(showing: model.pastDay, among: pastDays)
-        let isVisible = isPointerInRail || hoveredDash != nil || model.pastVersion != nil
+        let selectedDash = dash(showing: navigation.pastDay, among: pastDays)
+        let isVisible = isPointerInRail || hoveredDash != nil || navigation.pastVersion != nil
 
         GeometryReader { rail in
             // Built only once the history is in, so that it opens at the
             // bottom without being scrolled there, which would move the note too.
-            if model.isLoaded {
+            if note.isLoaded {
                 ScrollViewReader { scroller in
                     ScrollView(.vertical, showsIndicators: false) {
                         dashes(for: pastDays, selectedDash: selectedDash)
@@ -51,7 +52,7 @@ struct TimelineRail: View {
     private var pastDays: [History.Day] {
         let startOfToday = Calendar.current.startOfDay(for: .now)
 
-        return model.history.days.filter { $0.date < startOfToday }
+        return note.history.days.filter { $0.date < startOfToday }
     }
 
     private func dashes(for pastDays: [History.Day], selectedDash: Int) -> some View {
@@ -100,9 +101,9 @@ struct TimelineRail: View {
 
     private func show(_ dash: Int, among pastDays: [History.Day]) {
         if let pastDay = pastDay(at: dash, among: pastDays) {
-            model.show(pastDay.lastVersion)
+            navigation.show(pastDay.lastVersion)
         } else {
-            model.returnToNow()
+            navigation.returnToNow()
         }
     }
 

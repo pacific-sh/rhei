@@ -6,7 +6,7 @@ import Testing
 
 /// A class, so that the folder is removed when a test ends.
 @MainActor
-final class AppModelTests {
+final class NoteStoreTests {
     private let folder = NoteFolder(root: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
 
     deinit {
@@ -14,7 +14,7 @@ final class AppModelTests {
     }
 
     /// The note is "base", saved once and agreed with the repository.
-    private func model(connectedTo remote: PausedRemote) async throws -> AppModel {
+    private func noteAndStore(connectedTo remote: PausedRemote) async throws -> (note: Note, store: NoteStore) {
         var state = SyncState(repository: "old/notes", branch: "main")
         state.baseCommit = "old"
         state.baseText = "base"
@@ -24,25 +24,26 @@ final class AppModelTests {
         try folder.writeHistory([Version(id: "old", date: .now, text: "base")])
         try folder.writeState(state)
 
-        let model = AppModel(folder: folder)
-        try await model.loadNote()
-        model.restoreConnection(remote, state: state)
+        let note = Note(folder: folder)
+        try await note.load()
 
-        return model
+        let store = NoteStore(note: note)
+        store.restoreConnection(remote, state: state)
+
+        return (note, store)
     }
 
-    @Test("a save during a pull sends what was typed meanwhile, and stays on the past day")
+    @Test("a save during a pull sends what was typed meanwhile")
     func saveDuringPull() async throws {
         let remote = PausedRemote()
-        let model = try await model(connectedTo: remote)
-        let pull = Task { await model.pullRemoteChanges() }
+        let (_, store) = try await noteAndStore(connectedTo: remote)
+        let pull = Task { await store.pullRemoteChanges() }
 
         for await _ in remote.firstRequestArrived.stream {}
 
-        model.noteChanged(to: "base\nmac")
-        model.show(model.history.versions[0])
-        let firstSave = model.saveNow()
-        let secondSave = model.saveNow()
+        store.noteChanged(to: "base\nmac")
+        let firstSave = store.saveNow()
+        let secondSave = store.saveNow()
         remote.letFirstRequestThrough.continuation.finish()
         await pull.value
         try await secondSave.value
@@ -53,7 +54,6 @@ final class AppModelTests {
         #expect(uploadedText == "base\nmac\nphone")
         #expect(try folder.readNote() == uploadedText)
         #expect(try folder.readState()?.baseText == uploadedText)
-        #expect(model.pastVersion?.id == "old")
     }
 
     @Test("a repository switch stops when the outgoing note can't be sent")
@@ -61,62 +61,63 @@ final class AppModelTests {
         let remote = PausedRemote(noteFromOtherDevice: "base")
         remote.letFirstRequestThrough.continuation.finish()
         await remote.refuseWrites()
-        let model = try await model(connectedTo: remote)
-        model.noteChanged(to: "unsent")
+        let (note, store) = try await noteAndStore(connectedTo: remote)
+        store.noteChanged(to: "unsent")
 
         await #expect(throws: URLError.self) {
-            try await model.switchRepository {
+            try await store.switchRepository {
                 Issue.record("The destination was opened after the outgoing write failed")
 
                 throw CancellationError()
             }
         }
 
-        #expect(model.connectedRepository == "old/notes")
-        #expect(model.text == "unsent")
+        #expect(store.connectedRepository == "old/notes")
+        #expect(note.text == "unsent")
         #expect(try folder.readNote() == "unsent")
-        #expect(!model.isChangingRepository)
+        #expect(!store.isChangingRepository)
     }
 
     @Test("signing out waits for the pull that is under way")
     func signOutWaitsForPull() async throws {
         let remote = PausedRemote()
-        let model = try await model(connectedTo: remote)
-        let pull = Task { await model.pullRemoteChanges() }
+        let (note, store) = try await noteAndStore(connectedTo: remote)
+        let pull = Task { await store.pullRemoteChanges() }
 
         for await _ in remote.firstRequestArrived.stream {}
 
-        let logOut = Task { try await model.logOut() }
+        let logOut = Task { try await store.logOut() }
         remote.letFirstRequestThrough.continuation.finish()
         try await logOut.value
         await pull.value
 
-        #expect(model.connectedRepository == nil)
+        #expect(store.connectedRepository == nil)
         #expect(try folder.readState() == nil)
-        #expect(model.text == "base\nphone")
+        #expect(note.text == "base\nphone")
     }
 
     @Test("a version that could not be written is saved by the next save")
     func failedHistoryWriteIsRetried() async throws {
-        let model = AppModel(folder: folder)
-        try await model.loadNote()
-        model.noteChanged(to: "draft")
+        let note = Note(folder: folder)
+        try await note.load()
+        let store = NoteStore(note: note)
+        store.noteChanged(to: "draft")
         let directoryInPlaceOfHistoryFile = folder.root.appending(path: ".rhei/history.json")
         try FileManager.default.createDirectory(at: directoryInPlaceOfHistoryFile, withIntermediateDirectories: false)
 
         await #expect(throws: (any Error).self) {
-            try await model.saveNow().value
+            try await store.saveNow().value
         }
 
-        let versionsAfterFailedSave = model.history.versions
-        let errorAfterFailedSave = model.errorMessage
+        let versionsAfterFailedSave = note.history.versions
+        let errorAfterFailedSave = store.errorMessage
         try FileManager.default.removeItem(at: directoryInPlaceOfHistoryFile)
-        try await model.saveNow().value
+        try await store.saveNow().value
 
         #expect(versionsAfterFailedSave.isEmpty)
         #expect(errorAfterFailedSave != nil)
         #expect(try folder.readHistory().map(\.text) == ["draft"])
-        #expect(model.history.versions.map(\.text) == ["draft"])
-        #expect(model.errorMessage == nil)
+        #expect(note.history.versions.map(\.text) == ["draft"])
+        #expect(store.errorMessage == nil)
     }
 }

@@ -3,7 +3,7 @@ import SwiftUI
 struct SyncStatus: View {
     private static let refreshInterval: TimeInterval = 30
 
-    let model: AppModel
+    let store: NoteStore
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: Self.refreshInterval)) { _ in
@@ -13,14 +13,14 @@ struct SyncStatus: View {
     }
 
     @ViewBuilder private var status: some View {
-        if model.isSyncing {
+        if store.isSyncing {
             Text("Syncing…")
-        } else if let errorMessage = model.errorMessage {
+        } else if let errorMessage = store.errorMessage {
             Text(errorMessage)
                 .foregroundStyle(.red)
-        } else if let lastSynced = model.lastSynced {
+        } else if let lastSynced = store.lastSynced {
             let timeAgo = lastSynced.formatted(.relative(presentation: .named))
-            let unsentNote = model.hasUnsentChanges ? " · changes not sent yet" : ""
+            let unsentNote = store.hasUnsentChanges ? " · changes not sent yet" : ""
 
             Text("Synced \(timeAgo)") + Text(unsentNote)
         } else {

@@ -28,4 +28,15 @@ public struct SyncState: Codable, Sendable, Equatable {
     public func hasSameRemote(as other: SyncState) -> Bool {
         repository == other.repository && branch == other.branch
     }
+
+    func agreeing(on file: RemoteFile?, at commit: String, etag: String?) -> SyncState {
+        var checkpoint = self
+        checkpoint.baseCommit = commit
+        checkpoint.baseBlob = file?.blob
+        checkpoint.baseText = file?.text ?? ""
+        checkpoint.etag = etag
+        checkpoint.lastSynced = .now
+
+        return checkpoint
+    }
 }

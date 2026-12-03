@@ -7,8 +7,6 @@ struct RheiApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
     @AppStorage(Preferences.syncHours) private var syncHours = Preferences.defaultSyncHours
 
-    private var model: AppModel { delegate.model }
-
     private var pushInterval: Duration {
         let hours = syncHours > 0 ? syncHours : Preferences.defaultSyncHours
 
@@ -17,7 +15,7 @@ struct RheiApp: App {
 
     var body: some Scene {
         Window("Rhei", id: "main") {
-            ContentView(model: model)
+            ContentView(note: delegate.note, store: delegate.store, navigation: delegate.navigation)
                 .background(QuietTitleBar())
                 .task(id: syncHours) {
                     await repeatEvery(pushInterval) {
@@ -36,31 +34,31 @@ struct RheiApp: App {
             CommandGroup(replacing: .newItem) {}
 
             CommandGroup(replacing: .saveItem) {
-                Button("Save") { model.saveNow() }
+                Button("Save") { delegate.store.saveNow() }
                     .keyboardShortcut("s")
             }
 
             CommandGroup(replacing: .textEditing) {
-                Button("Search") { model.openSearch() }
+                Button("Search") { delegate.navigation.openSearch() }
                     .keyboardShortcut("f")
             }
         }
 
         Settings {
-            SettingsView(model: model)
+            SettingsView(store: delegate.store)
         }
     }
 
     private func pushIfLoaded() async {
-        guard model.isLoaded else { return }
+        guard delegate.note.isLoaded else { return }
 
-        _ = await model.saveNow().result
+        _ = await delegate.store.saveNow().result
     }
 
     private func pullWhileInFront() async {
         guard NSApp.isActive else { return }
 
-        await model.pullRemoteChanges()
+        await delegate.store.pullRemoteChanges()
     }
 }
 

@@ -5,21 +5,22 @@ struct SearchPanel: View {
     private static let tallestResultsList: CGFloat = 400
     private static let resultsListPadding: CGFloat = 6
 
-    let model: AppModel
+    let navigation: Navigation
 
     @FocusState private var isQueryFocused: Bool
     @State private var selectedRow = 0
 
     var body: some View {
-        let hasQuery = !model.searchQuery.trimmingCharacters(in: .whitespaces).isEmpty
+        let hits = navigation.searchHits
+        let hasQuery = !navigation.searchQuery.trimmingCharacters(in: .whitespaces).isEmpty
 
         ScrollViewReader { scroller in
             VStack(spacing: 0) {
-                queryField(scroller)
+                queryField(searching: hits, scroller)
 
-                if !model.searchHits.isEmpty {
+                if !hits.isEmpty {
                     Divider()
-                    results
+                    results(hits)
                 } else if hasQuery {
                     Divider()
                     nothingFound
@@ -32,58 +33,13 @@ struct SearchPanel: View {
         .onAppear { isQueryFocused = true }
     }
 
-    private func queryField(_ scroller: ScrollViewProxy) -> some View {
-        TextField("Search history", text: query)
-            .textFieldStyle(.plain)
-            .font(.system(size: 16))
-            .focused($isQueryFocused)
-            .onSubmit { open(row: selectedRow) }
-            .onKeyPress(.downArrow) {
-                moveSelection(by: 1, scroller)
-
-                return .handled
-            }
-            .onKeyPress(.upArrow) {
-                moveSelection(by: -1, scroller)
-
-                return .handled
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
-    }
-
     private var query: Binding<String> {
         Binding {
-            model.searchQuery
+            navigation.searchQuery
         } set: { newQuery in
-            model.search(for: newQuery)
+            navigation.search(for: newQuery)
             selectedRow = 0
         }
-    }
-
-    private var results: some View {
-        let heightOfAllRows = CGFloat(model.searchHits.count) * SearchResultRow.height + 2 * Self.resultsListPadding
-
-        return ScrollView {
-            LazyVStack(spacing: 0) {
-                ForEach(Array(model.searchHits.enumerated()), id: \.element.id) { row, hit in
-                    SearchResultRow(
-                        line: Snippet(line: hit.text, query: model.searchQuery).highlighted,
-                        day: dayWritten(hit),
-                        isSelected: row == selectedRow
-                    )
-                    .onHover { isHovered in
-                        if isHovered {
-                            selectedRow = row
-                        }
-                    }
-                    .onTapGesture { open(row: row) }
-                }
-            }
-            .padding(Self.resultsListPadding)
-            .background(NoBounce())
-        }
-        .frame(height: min(Self.tallestResultsList, heightOfAllRows))
     }
 
     private var nothingFound: some View {
@@ -95,19 +51,64 @@ struct SearchPanel: View {
             .padding(.vertical, 10)
     }
 
-    private func moveSelection(by step: Int, _ scroller: ScrollViewProxy) {
-        guard !model.searchHits.isEmpty else { return }
+    private func queryField(searching hits: [History.Hit], _ scroller: ScrollViewProxy) -> some View {
+        TextField("Search history", text: query)
+            .textFieldStyle(.plain)
+            .font(.system(size: 16))
+            .focused($isQueryFocused)
+            .onSubmit { open(row: selectedRow, of: hits) }
+            .onKeyPress(.downArrow) {
+                moveSelection(by: 1, in: hits, scroller)
 
-        let lastRow = model.searchHits.count - 1
+                return .handled
+            }
+            .onKeyPress(.upArrow) {
+                moveSelection(by: -1, in: hits, scroller)
 
-        selectedRow = min(lastRow, max(0, selectedRow + step))
-        scroller.scrollTo(model.searchHits[selectedRow].id)
+                return .handled
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
     }
 
-    private func open(row: Int) {
-        guard model.searchHits.indices.contains(row) else { return }
+    private func results(_ hits: [History.Hit]) -> some View {
+        let heightOfAllRows = CGFloat(hits.count) * SearchResultRow.height + 2 * Self.resultsListPadding
 
-        model.open(model.searchHits[row])
+        return ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(Array(hits.enumerated()), id: \.element.id) { row, hit in
+                    SearchResultRow(
+                        line: Snippet(line: hit.text, query: navigation.searchQuery).highlighted,
+                        day: dayWritten(hit),
+                        isSelected: row == selectedRow
+                    )
+                    .onHover { isHovered in
+                        if isHovered {
+                            selectedRow = row
+                        }
+                    }
+                    .onTapGesture { navigation.open(hit) }
+                }
+            }
+            .padding(Self.resultsListPadding)
+            .background(NoBounce())
+        }
+        .frame(height: min(Self.tallestResultsList, heightOfAllRows))
+    }
+
+    private func moveSelection(by step: Int, in hits: [History.Hit], _ scroller: ScrollViewProxy) {
+        guard !hits.isEmpty else { return }
+
+        let lastRow = hits.count - 1
+
+        selectedRow = min(lastRow, max(0, selectedRow + step))
+        scroller.scrollTo(hits[selectedRow].id)
+    }
+
+    private func open(row: Int, of hits: [History.Hit]) {
+        guard hits.indices.contains(row) else { return }
+
+        navigation.open(hits[row])
     }
 
     private func dayWritten(_ hit: History.Hit) -> String {
