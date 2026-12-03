@@ -279,17 +279,4 @@ final class AppModel {
             self.github.signOut()
         }.value
     }
-
-    #if DEBUG
-    // MARK: - Debug
-
-    /// For a picture of Settings while connected, without signing in.
-    func debugPretendConnected() {
-        github.preview()
-        var state = SyncState(repository: "esafev/notes", branch: "main")
-        state.lastSynced = Date.now.addingTimeInterval(-120)
-        state.baseText = text + "x"
-        checkpoint = state
-    }
-    #endif
 }

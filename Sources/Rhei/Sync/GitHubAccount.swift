@@ -15,10 +15,6 @@ final class GitHubAccount {
 
     /// Signs in again with the token kept from last time.
     func restore() {
-        #if DEBUG
-        // A run on a throwaway folder never touches the keychain.
-        if Debug.folder != nil { return }
-        #endif
         guard let token = TokenStore.load() else { return }
         api = GitHubAPI(token: token)
         login = UserDefaults.standard.string(forKey: Self.loginKey)
@@ -81,12 +77,4 @@ final class GitHubAccount {
         return destination
     }
 
-    #if DEBUG
-    func preview() {
-        login = "esafev"
-        repositories = ["esafev/notes", "esafev/obsidian-vault", "esafev/dotfiles"].map {
-            GitHubAPI.Repository(fullName: $0, defaultBranch: "main")
-        }
-    }
-    #endif
 }

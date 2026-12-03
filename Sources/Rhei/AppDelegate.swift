@@ -13,9 +13,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate()
         Appearance.chosen.apply()
-        #if DEBUG
-        Debug.applyAppearance()
-        #endif
 
         // Esc closes search, then returns to now, wherever the focus is.
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [model] event in
@@ -26,9 +23,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         Task {
             await model.start()
-            #if DEBUG
-            Debug.applyIfRequested(to: model)
-            #endif
         }
     }
 
