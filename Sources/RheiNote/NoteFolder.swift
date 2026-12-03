@@ -1,37 +1,37 @@
 import Foundation
 
-/// Where a device keeps the note: `note.txt`, plus `.rhei/` with every
-/// version for the timeline and search, and whatever else belongs beside the
-/// note, such as where sync stands.
-///
-/// The same layout on the Mac (`~/Rhei`) and the iPhone (the app's
-/// documents), so both run the same code.
 public struct NoteFolder: Sendable {
     public let root: URL
+
+    private static let historyFileName = "history.json"
+
+    private var noteURL: URL { root.appending(path: "note.txt") }
+    private var metadataURL: URL { root.appending(path: ".rhei") }
 
     public init(root: URL) {
         self.root = root
     }
 
-    private var noteURL: URL { root.appending(path: "note.txt") }
-    private var metadataURL: URL { root.appending(path: ".rhei") }
-    private static let historyFile = "history.json"
-
-    /// The note and its history, as a device needs them at launch. Async, so
-    /// that years of versions are read and indexed off the caller's actor.
     public func open() async throws -> (text: String, history: History) {
-        try prepare()
+        try createIfMissing()
+
         #if os(macOS)
-        try await importGitHistory()
+        try await importGitHistoryIfNeverImported()
         #endif
-        return (try readNote(), History(versions: try readHistory()))
+
+        let text = try readNote()
+        let history = History(versions: try readHistory())
+
+        return (text, history)
     }
 
-    /// A new folder starts with `welcome` as its note.
-    public func prepare() throws {
-        let files = FileManager.default
-        try files.createDirectory(at: metadataURL, withIntermediateDirectories: true)
-        if !files.fileExists(atPath: noteURL.path) {
+    public func createIfMissing() throws {
+        let fileManager = FileManager.default
+        try fileManager.createDirectory(at: metadataURL, withIntermediateDirectories: true)
+
+        let hasNote = fileManager.fileExists(atPath: noteURL.path)
+
+        if !hasNote {
             try Data(Self.welcome.utf8).write(to: noteURL)
         }
     }
@@ -43,79 +43,85 @@ public struct NoteFolder: Sendable {
     }
 
     public func writeNote(_ text: String) throws {
-        if (try? readNote()) == text { return }
+        let isAlreadyWritten = (try? readNote()) == text
+
+        guard !isAlreadyWritten else { return }
+
         try Data(text.utf8).write(to: noteURL, options: .atomic)
     }
 
     // MARK: History
 
     public var hasHistory: Bool {
-        FileManager.default.fileExists(atPath: metadataURL.appending(path: Self.historyFile).path)
+        FileManager.default.fileExists(atPath: metadataURL.appending(path: Self.historyFileName).path)
     }
 
-    /// Every version, oldest first.
     public func readHistory() throws -> [Version] {
-        try readMetadata([Version].self, from: Self.historyFile) ?? []
+        try readMetadata([Version].self, from: Self.historyFileName) ?? []
     }
 
     public func writeHistory(_ versions: [Version]) throws {
-        try writeMetadata(versions, to: Self.historyFile)
+        try writeMetadata(versions, to: Self.historyFileName)
     }
 
-    /// Adds versions not already there, keeping date order. Returns every version.
-    public func appendHistory(_ new: [Version]) throws -> [Version] {
+    public func appendHistory(_ newVersions: [Version]) throws -> [Version] {
         var versions = try readHistory()
-        var known = Set(versions.map(\.id))
-        let added = new.filter { known.insert($0.id).inserted }
-        guard !added.isEmpty else { return versions }
-        versions += added
+        var knownIDs = Set(versions.map(\.id))
+        let unknownVersions = newVersions.filter { knownIDs.insert($0.id).inserted }
+
+        guard !unknownVersions.isEmpty else { return versions }
+
+        versions += unknownVersions
         versions.sort { $0.date < $1.date }
         try writeHistory(versions)
+
         return versions
     }
 
-    /// Saves the note as a version made on this device, not yet in any
-    /// repository, and returns the history with it. Async like `open`.
     public func saveLocalVersion(_ text: String) async throws -> History {
         let version = Version(id: "local-\(UUID().uuidString)", date: .now, text: text)
-        return History(versions: try appendHistory([version]))
+        let versions = try appendHistory([version])
+
+        return History(versions: versions)
     }
 
     // MARK: Metadata
 
-    // JSON files in `.rhei/`, written whole. Other modules keep theirs here
-    // too, so everything about the note travels with its folder.
-
-    /// nil when the file is not there.
-    public func readMetadata<T: Decodable>(_ type: T.Type, from file: String) throws -> T? {
+    public func readMetadata<Value: Decodable>(_ type: Value.Type, from fileName: String) throws -> Value? {
         do {
-            return try Self.decoder.decode(type, from: Data(contentsOf: metadataURL.appending(path: file)))
+            let json = try Data(contentsOf: metadataURL.appending(path: fileName))
+
+            return try Self.decoder.decode(type, from: json)
         } catch CocoaError.fileReadNoSuchFile {
             return nil
         }
     }
 
-    public func writeMetadata(_ value: some Encodable, to file: String) throws {
-        try Self.encoder.encode(value).write(to: metadataURL.appending(path: file), options: .atomic)
+    public func writeMetadata(_ value: some Encodable, to fileName: String) throws {
+        let json = try Self.encoder.encode(value)
+
+        try json.write(to: metadataURL.appending(path: fileName), options: .atomic)
     }
 
-    public func removeMetadata(_ file: String) throws {
+    public func removeMetadata(_ fileName: String) throws {
         do {
-            try FileManager.default.removeItem(at: metadataURL.appending(path: file))
+            try FileManager.default.removeItem(at: metadataURL.appending(path: fileName))
         } catch CocoaError.fileNoSuchFile {
-            // Already gone.
+            return
         }
     }
 
     private static let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
+
         return encoder
     }()
 
     private static let decoder: JSONDecoder = {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
+
         return decoder
     }()
 }

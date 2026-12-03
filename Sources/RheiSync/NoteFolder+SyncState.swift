@@ -1,19 +1,17 @@
 import RheiNote
 
-/// Where sync stands is kept beside the note, in `.rhei/sync.json`.
 extension NoteFolder {
-    private static let stateFile = "sync.json"
+    private static let stateFileName = "sync.json"
 
-    /// nil when no repository is connected.
     public func readState() throws -> SyncState? {
-        try readMetadata(SyncState.self, from: Self.stateFile)
+        try readMetadata(SyncState.self, from: Self.stateFileName)
     }
 
     public func writeState(_ state: SyncState) throws {
-        try writeMetadata(state, to: Self.stateFile)
+        try writeMetadata(state, to: Self.stateFileName)
     }
 
     public func removeState() throws {
-        try removeMetadata(Self.stateFile)
+        try removeMetadata(Self.stateFileName)
     }
 }

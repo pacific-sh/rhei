@@ -6,7 +6,9 @@ struct AppearanceSettings: View {
     var body: some View {
         Section("Appearance") {
             Picker("Theme", selection: $appearance) {
-                ForEach(Appearance.allCases) { Text($0.title).tag($0) }
+                ForEach(Appearance.allCases) { appearance in
+                    Text(appearance.title).tag(appearance)
+                }
             }
             .pickerStyle(.segmented)
             .onChange(of: appearance) { appearance.apply() }

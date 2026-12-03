@@ -7,11 +7,15 @@ import Testing
 struct SearchPanelTests {
     @Test("the panel fits the narrowest window")
     func fitsMinimumWindow() {
-        let nowhere = NoteFolder(root: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
-        let controller = NSHostingController(rootView: SearchPanel(model: AppModel(folder: nowhere)))
-        // The 420 pt window reserves 20 pt on each side.
-        let size = controller.sizeThatFits(in: CGSize(width: 380, height: 600))
-        #expect(size.width <= 380)
-        #expect(size.width > 0)
+        let narrowestWindowWidth: CGFloat = 420
+        let panelSideMargin: CGFloat = 20
+        let widthLeftForPanel = narrowestWindowWidth - 2 * panelSideMargin
+        let unusedFolder = NoteFolder(root: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+        let panel = NSHostingController(rootView: SearchPanel(model: AppModel(folder: unusedFolder)))
+
+        let panelSize = panel.sizeThatFits(in: CGSize(width: widthLeftForPanel, height: 600))
+
+        #expect(panelSize.width <= widthLeftForPanel)
+        #expect(panelSize.width > 0)
     }
 }

@@ -1,5 +1,4 @@
 extension NoteFolder {
-    /// The first note: how Rhei works, in the same short lines it is for.
     public static let welcome = """
     No one steps in the same river twice. This note is the river.
 

@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The date beside the dash under the pointer.
 struct DateLabel: View {
     let text: String
 
@@ -13,8 +12,15 @@ struct DateLabel: View {
             .floating(in: Capsule())
             .fixedSize()
             .padding(.trailing, 2)
-            // Zero width at the rail's left edge, so the label hangs out to the left.
-            .frame(width: 0, alignment: .trailing)
+            .hangingLeftOfItsAnchor()
             .allowsHitTesting(false)
+    }
+}
+
+private extension View {
+    /// A zero-width frame at the anchor's left edge lets the label reach out
+    /// over the note without taking room in the rail.
+    func hangingLeftOfItsAnchor() -> some View {
+        frame(width: 0, alignment: .trailing)
     }
 }

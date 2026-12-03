@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// Text fades out as it scrolls to the top or bottom edge. As tall as the
-/// editor's margins, so text at rest is never faded.
+/// As tall as the editor's margin, so text at rest is never faded.
 struct EdgeFade: View {
     let edge: VerticalEdge
 

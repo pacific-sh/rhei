@@ -1,22 +1,26 @@
 import RheiNote
 import SwiftUI
 
-/// ⌘F: searches the note and every earlier version of it. Type, then ↑↓ and
-/// Return, or click; Esc or a click outside closes it.
 struct SearchPanel: View {
+    private static let tallestResultsList: CGFloat = 400
+    private static let resultsListPadding: CGFloat = 6
+
     let model: AppModel
-    @FocusState private var isFocused: Bool
-    /// The highlighted row, as an index into the hits.
-    @State private var selection = 0
+
+    @FocusState private var isQueryFocused: Bool
+    @State private var selectedRow = 0
 
     var body: some View {
+        let hasQuery = !model.searchQuery.trimmingCharacters(in: .whitespaces).isEmpty
+
         ScrollViewReader { scroller in
             VStack(spacing: 0) {
-                field(scroller)
-                if !model.hits.isEmpty {
+                queryField(scroller)
+
+                if !model.searchHits.isEmpty {
                     Divider()
                     results
-                } else if !model.query.trimmingCharacters(in: .whitespaces).isEmpty {
+                } else if hasQuery {
                     Divider()
                     nothingFound
                 }
@@ -24,49 +28,62 @@ struct SearchPanel: View {
         }
         .frame(maxWidth: 600)
         .foregroundStyle(Color.ink)
-        .floating(in: RoundedRectangle(cornerRadius: 10), shadow: true)
-        .onAppear { isFocused = true }
+        .floating(in: RoundedRectangle(cornerRadius: 10), hasShadow: true)
+        .onAppear { isQueryFocused = true }
     }
 
-    private func field(_ scroller: ScrollViewProxy) -> some View {
+    private func queryField(_ scroller: ScrollViewProxy) -> some View {
         TextField("Search history", text: query)
             .textFieldStyle(.plain)
             .font(.system(size: 16))
-            .focused($isFocused)
-            .onSubmit { open(selection) }
-            .onKeyPress(.downArrow) { move(1, scroller); return .handled }
-            .onKeyPress(.upArrow) { move(-1, scroller); return .handled }
+            .focused($isQueryFocused)
+            .onSubmit { open(row: selectedRow) }
+            .onKeyPress(.downArrow) {
+                moveSelection(by: 1, scroller)
+
+                return .handled
+            }
+            .onKeyPress(.upArrow) {
+                moveSelection(by: -1, scroller)
+
+                return .handled
+            }
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
     }
 
     private var query: Binding<String> {
         Binding {
-            model.query
-        } set: {
-            model.setQuery($0)
-            selection = 0
+            model.searchQuery
+        } set: { newQuery in
+            model.search(for: newQuery)
+            selectedRow = 0
         }
     }
 
     private var results: some View {
-        ScrollView {
+        let heightOfAllRows = CGFloat(model.searchHits.count) * SearchResultRow.height + 2 * Self.resultsListPadding
+
+        return ScrollView {
             LazyVStack(spacing: 0) {
-                ForEach(Array(model.hits.enumerated()), id: \.element.id) { index, hit in
+                ForEach(Array(model.searchHits.enumerated()), id: \.element.id) { row, hit in
                     SearchResultRow(
-                        text: Snippet(line: hit.text, query: model.query).highlighted,
-                        date: date(of: hit),
-                        isSelected: index == selection
+                        line: Snippet(line: hit.text, query: model.searchQuery).highlighted,
+                        day: dayWritten(hit),
+                        isSelected: row == selectedRow
                     )
-                    .onHover { if $0 { selection = index } }
-                    .onTapGesture { open(index) }
+                    .onHover { isHovered in
+                        if isHovered {
+                            selectedRow = row
+                        }
+                    }
+                    .onTapGesture { open(row: row) }
                 }
             }
-            .padding(6)
+            .padding(Self.resultsListPadding)
             .background(NoBounce())
         }
-        // As tall as the results, up to about a dozen rows.
-        .frame(height: min(400, CGFloat(model.hits.count) * SearchResultRow.height + 12))
+        .frame(height: min(Self.tallestResultsList, heightOfAllRows))
     }
 
     private var nothingFound: some View {
@@ -78,19 +95,24 @@ struct SearchPanel: View {
             .padding(.vertical, 10)
     }
 
-    private func move(_ delta: Int, _ scroller: ScrollViewProxy) {
-        guard !model.hits.isEmpty else { return }
-        selection = min(model.hits.count - 1, max(0, selection + delta))
-        scroller.scrollTo(model.hits[selection].id)
+    private func moveSelection(by step: Int, _ scroller: ScrollViewProxy) {
+        guard !model.searchHits.isEmpty else { return }
+
+        let lastRow = model.searchHits.count - 1
+
+        selectedRow = min(lastRow, max(0, selectedRow + step))
+        scroller.scrollTo(model.searchHits[selectedRow].id)
     }
 
-    private func open(_ index: Int) {
-        guard model.hits.indices.contains(index) else { return }
-        model.open(model.hits[index])
+    private func open(row: Int) {
+        guard model.searchHits.indices.contains(row) else { return }
+
+        model.open(model.searchHits[row])
     }
 
-    /// "now" for lines in the note now; the day it was written otherwise.
-    private func date(of hit: History.Hit) -> String {
-        hit.isCurrent ? "now" : hit.first?.date.dayLabel ?? ""
+    private func dayWritten(_ hit: History.Hit) -> String {
+        if hit.isInCurrentNote { return "now" }
+
+        return hit.firstVersion?.date.dayLabel ?? ""
     }
 }

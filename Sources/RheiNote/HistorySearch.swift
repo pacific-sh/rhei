@@ -1,47 +1,61 @@
 import Foundation
 
 extension History {
-    /// A line that matches a search.
     public struct Hit: Sendable, Identifiable {
         public let text: String
-        /// The first version the line was in; nil if it was never saved.
-        public let first: Version?
-        /// The line is in the note now.
-        public let isCurrent: Bool
+        public let firstVersion: Version?
+        public let isInCurrentNote: Bool
+
         public var id: String { text }
     }
 
-    /// Lines matching every word of the query, in the note now and in every
-    /// version before. Lines in the note now come first, in note order; then
-    /// the rest, most recently seen first. Case and accents are ignored.
-    public func search(_ query: String, current: String, limit: Int = 80) -> [Hit] {
-        let words = query.split(whereSeparator: \.isWhitespace).map { Self.fold(String($0)) }
-        guard !words.isEmpty else { return [] }
-        func matches(_ folded: [UInt8]) -> Bool {
-            words.allSatisfy { Self.contains(folded, $0) }
+    public func search(_ query: String, currentNote: String, limit: Int = 80) -> [Hit] {
+        let queryWords = query.split(whereSeparator: \.isWhitespace).map { Self.foldedBytes(of: String($0)) }
+
+        guard !queryWords.isEmpty else { return [] }
+
+        func matchesEveryWord(_ lineBytes: [UInt8]) -> Bool {
+            queryWords.allSatisfy { Self.contains($0, in: lineBytes) }
         }
 
         var hits: [Hit] = []
-        var seen: Set<String> = []
-        for raw in Lines.split(current) {
-            guard let key = Lines.key(raw), matches(Self.fold(key)), seen.insert(key).inserted else { continue }
-            hits.append(Hit(text: key, first: spans[key].map { versions[$0.lowerBound] }, isCurrent: true))
+        var linesAlreadyFound: Set<String> = []
+
+        for rawLine in Lines.split(currentNote) {
+            guard let line = Lines.identity(of: rawLine),
+                  matchesEveryWord(Self.foldedBytes(of: line)),
+                  linesAlreadyFound.insert(line).inserted
+            else { continue }
+
+            let firstVersion = versionSpanByLine[line].map { versions[$0.lowerBound] }
+
+            hits.append(Hit(text: line, firstVersion: firstVersion, isInCurrentNote: true))
         }
-        for line in lines {
+
+        for line in searchableLines {
             guard hits.count < limit else { break }
-            guard !seen.contains(line.text), matches(line.folded) else { continue }
-            hits.append(Hit(text: line.text, first: versions[line.first], isCurrent: false))
+            guard !linesAlreadyFound.contains(line.text), matchesEveryWord(line.foldedBytes) else { continue }
+
+            let firstVersion = versions[line.firstVersionIndex]
+
+            hits.append(Hit(text: line.text, firstVersion: firstVersion, isInCurrentNote: false))
         }
+
         return hits
     }
 
-    /// Bytes rather than strings: a keystroke searches every line ever saved.
-    private static func contains(_ haystack: [UInt8], _ needle: [UInt8]) -> Bool {
+    /// Bytes, not strings: every keystroke searches every line ever saved.
+    private static func contains(_ needle: [UInt8], in haystack: [UInt8]) -> Bool {
         guard !needle.isEmpty else { return true }
         guard haystack.count >= needle.count else { return false }
-        return haystack.withUnsafeBytes { h in
-            needle.withUnsafeBytes { n in
-                memmem(h.baseAddress, h.count, n.baseAddress, n.count) != nil
+
+        return haystack.withUnsafeBytes { haystackBytes in
+            needle.withUnsafeBytes { needleBytes in
+                let match = memmem(
+                    haystackBytes.baseAddress, haystackBytes.count, needleBytes.baseAddress, needleBytes.count
+                )
+
+                return match != nil
             }
         }
     }

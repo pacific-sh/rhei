@@ -4,61 +4,83 @@ import Foundation
 public struct GitError: LocalizedError, Sendable {
     public let command: String
     public let output: String
+
     public var errorDescription: String? {
         output.isEmpty ? "git \(command) failed" : output
     }
 }
 
 enum Git {
-    /// Runs git and returns its output. Stdin and stderr go through files so
-    /// a large input or a chatty error can never deadlock the pipes.
+    /// Stdin and stderr go through files, so a large input or a long error
+    /// can never deadlock the pipes.
     static func run(
         _ arguments: [String],
-        environment extra: [String: String] = [:],
+        environment additionalEnvironment: [String: String] = [:],
         input: Data? = nil
     ) throws -> Data {
-        let files = FileManager.default
-        let scratch = files.temporaryDirectory.appending(path: "rhei-git-\(UUID().uuidString)")
-        try files.createDirectory(at: scratch, withIntermediateDirectories: true)
-        defer { try? files.removeItem(at: scratch) }
+        let fileManager = FileManager.default
+        let scratchDirectory = fileManager.temporaryDirectory.appending(path: "rhei-git-\(UUID().uuidString)")
+        try fileManager.createDirectory(at: scratchDirectory, withIntermediateDirectories: true)
+
+        defer { try? fileManager.removeItem(at: scratchDirectory) }
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
         process.arguments = arguments
-        var environment = ProcessInfo.processInfo.environment
-        environment["GIT_TERMINAL_PROMPT"] = "0"
-        environment.merge(extra) { $1 }
-        process.environment = environment
+        process.environment = environmentWithoutPrompts(adding: additionalEnvironment)
 
-        let errorURL = scratch.appending(path: "stderr")
-        files.createFile(atPath: errorURL.path, contents: nil)
+        let errorURL = scratchDirectory.appending(path: "stderr")
+        fileManager.createFile(atPath: errorURL.path, contents: nil)
         let errorHandle = try FileHandle(forWritingTo: errorURL)
+
         defer { try? errorHandle.close() }
+
         process.standardError = errorHandle
+        process.standardInput = try standardInput(holding: input, in: scratchDirectory)
 
-        if let input {
-            let inputURL = scratch.appending(path: "stdin")
-            try input.write(to: inputURL)
-            process.standardInput = try FileHandle(forReadingFrom: inputURL)
-        } else {
-            process.standardInput = FileHandle.nullDevice
-        }
+        let outputPipe = Pipe()
+        process.standardOutput = outputPipe
 
-        let output = Pipe()
-        process.standardOutput = output
         try process.run()
-        let data = output.fileHandleForReading.readDataToEndOfFile()
+        let output = outputPipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
 
-        guard process.terminationStatus == 0 else {
-            let message = (try? String(contentsOf: errorURL, encoding: .utf8)) ?? ""
-            let command = arguments.first == "-C" ? Array(arguments.dropFirst(2)) : arguments
+        let hasSucceeded = process.terminationStatus == 0
+
+        guard hasSucceeded else {
+            let errorOutput = (try? String(contentsOf: errorURL, encoding: .utf8)) ?? ""
+
             throw GitError(
-                command: command.filter { !$0.isEmpty }.joined(separator: " "),
-                output: message.trimmingCharacters(in: .whitespacesAndNewlines)
+                command: commandWithoutWorkingDirectory(arguments),
+                output: errorOutput.trimmingCharacters(in: .whitespacesAndNewlines)
             )
         }
-        return data
+
+        return output
+    }
+
+    private static func environmentWithoutPrompts(adding additionalEnvironment: [String: String]) -> [String: String] {
+        var environment = ProcessInfo.processInfo.environment
+        environment["GIT_TERMINAL_PROMPT"] = "0"
+        environment.merge(additionalEnvironment) { _, added in added }
+
+        return environment
+    }
+
+    private static func standardInput(holding input: Data?, in scratchDirectory: URL) throws -> FileHandle {
+        guard let input else { return .nullDevice }
+
+        let inputURL = scratchDirectory.appending(path: "stdin")
+        try input.write(to: inputURL)
+
+        return try FileHandle(forReadingFrom: inputURL)
+    }
+
+    private static func commandWithoutWorkingDirectory(_ arguments: [String]) -> String {
+        let startsWithWorkingDirectory = arguments.first == "-C"
+        let command = startsWithWorkingDirectory ? Array(arguments.dropFirst(2)) : arguments
+
+        return command.filter { !$0.isEmpty }.joined(separator: " ")
     }
 }
 #endif

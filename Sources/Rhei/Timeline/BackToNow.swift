@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// On a past day, a way back to the note as it is now (Esc does the same).
 struct BackToNow: View {
     let action: () -> Void
+
     @State private var isHovered = false
 
     var body: some View {

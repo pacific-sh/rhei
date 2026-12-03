@@ -1,28 +1,32 @@
 import Foundation
 
-/// Apply independent line edits directly. If both sides changed the same
-/// part of the note, keep both readings in their original order.
+/// Line edits made on two devices are both applied to their common base.
+/// Where both changed the same part of the note, both readings are kept.
 public enum LineMerge {
     public static func merge(base: String, ours: String, theirs: String) -> String {
         if ours == theirs || theirs == base { return ours }
         if ours == base { return theirs }
 
-        let original = base.components(separatedBy: "\n")
-        var local = edits(from: original, to: ours.components(separatedBy: "\n"))[...]
-        var remote = edits(from: original, to: theirs.components(separatedBy: "\n"))[...]
-        let ranges = overlappingRanges(local.map(\.range) + remote.map(\.range))
+        let baseLines = base.components(separatedBy: "\n")
+        var localEdits = edits(from: baseLines, to: ours.components(separatedBy: "\n"))[...]
+        var remoteEdits = edits(from: baseLines, to: theirs.components(separatedBy: "\n"))[...]
+        let editedRanges = overlappingRanges(localEdits.map(\.range) + remoteEdits.map(\.range))
 
-        var merged: [String] = []
+        var mergedLines: [String] = []
         var unchangedStart = 0
-        for range in ranges {
-            merged += original[unchangedStart..<range.lowerBound]
-            let localLines = takeReplacement(from: &local, in: range, base: original)
-            let remoteLines = takeReplacement(from: &remote, in: range, base: original)
-            merged += keepingBoth(localLines, remoteLines)
+
+        for range in editedRanges {
+            let localLines = takeReplacement(from: &localEdits, in: range, base: baseLines)
+            let remoteLines = takeReplacement(from: &remoteEdits, in: range, base: baseLines)
+
+            mergedLines += baseLines[unchangedStart..<range.lowerBound]
+            mergedLines += keepingBoth(localLines, remoteLines)
             unchangedStart = range.upperBound
         }
-        merged += original[unchangedStart...]
-        return merged.joined(separator: "\n")
+
+        mergedLines += baseLines[unchangedStart...]
+
+        return mergedLines.joined(separator: "\n")
     }
 
     private struct Edit {
@@ -31,82 +35,96 @@ public enum LineMerge {
     }
 
     /// The gaps between unchanged lines are the replacements. The end index
-    /// also acts as an anchor for edits after the last unchanged line.
-    private static func edits(from base: [String], to updated: [String]) -> [Edit] {
-        let difference = updated.difference(from: base)
-        var removed = IndexSet()
-        var inserted = IndexSet()
-        for change in difference {
+    /// is an anchor too, for edits after the last unchanged line.
+    private static func edits(from baseLines: [String], to updatedLines: [String]) -> [Edit] {
+        var removedOffsets = IndexSet()
+        var insertedOffsets = IndexSet()
+
+        for change in updatedLines.difference(from: baseLines) {
             switch change {
-            case .remove(let offset, _, _): removed.insert(offset)
-            case .insert(let offset, _, _): inserted.insert(offset)
+            case .remove(let offset, _, _): removedOffsets.insert(offset)
+            case .insert(let offset, _, _): insertedOffsets.insert(offset)
             }
         }
 
-        let keptInBase = base.indices.filter { !removed.contains($0) } + [base.endIndex]
-        let keptInUpdate = updated.indices.filter { !inserted.contains($0) } + [updated.endIndex]
+        let keptInBase = baseLines.indices.filter { !removedOffsets.contains($0) } + [baseLines.endIndex]
+        let keptInUpdate = updatedLines.indices.filter { !insertedOffsets.contains($0) } + [updatedLines.endIndex]
+
         var edits: [Edit] = []
         var baseStart = 0
         var updateStart = 0
+
         for (baseEnd, updateEnd) in zip(keptInBase, keptInUpdate) {
-            if baseStart < baseEnd || updateStart < updateEnd {
-                edits.append(Edit(range: baseStart..<baseEnd, replacement: updated[updateStart..<updateEnd]))
+            let hasGap = baseStart < baseEnd || updateStart < updateEnd
+
+            if hasGap {
+                edits.append(Edit(range: baseStart..<baseEnd, replacement: updatedLines[updateStart..<updateEnd]))
             }
+
             baseStart = baseEnd + 1
             updateStart = updateEnd + 1
         }
+
         return edits
     }
 
-    /// Insertions at the same offset share a range. Replacements on adjacent
-    /// lines stay separate, even when both devices deleted their line.
+    /// Insertions at the same offset share a range. Replacements of adjacent
+    /// lines stay apart, even when both devices deleted their line.
     private static func overlappingRanges(_ ranges: [Range<Int>]) -> [Range<Int>] {
-        let ordered = ranges.sorted { ($0.lowerBound, $0.upperBound) < ($1.lowerBound, $1.upperBound) }
+        let orderedRanges = ranges.sorted { ($0.lowerBound, $0.upperBound) < ($1.lowerBound, $1.upperBound) }
         var groups: [Range<Int>] = []
-        for next in ordered {
-            if let last = groups.last, next.lowerBound < last.upperBound || next == last {
-                groups[groups.count - 1] = last.lowerBound..<max(last.upperBound, next.upperBound)
+
+        for range in orderedRanges {
+            if let lastGroup = groups.last, range.lowerBound < lastGroup.upperBound || range == lastGroup {
+                groups[groups.count - 1] = lastGroup.lowerBound..<max(lastGroup.upperBound, range.upperBound)
             } else {
-                groups.append(next)
+                groups.append(range)
             }
         }
+
         return groups
     }
 
-    /// One side's reading of `range`, taking that side's edits there off the
-    /// front of `edits`. Empty when the side left the range alone.
+    /// Empty when this side left the range alone.
     private static func takeReplacement(
-        from edits: inout ArraySlice<Edit>, in range: Range<Int>, base: [String]
+        from edits: inout ArraySlice<Edit>, in range: Range<Int>, base baseLines: [String]
     ) -> [String] {
-        let changes = edits.prefix { $0.range == range || $0.range.lowerBound < range.upperBound }
-        guard !changes.isEmpty else { return [] }
-        edits = edits.dropFirst(changes.count)
+        let editsInRange = edits.prefix { $0.range == range || $0.range.lowerBound < range.upperBound }
+
+        guard !editsInRange.isEmpty else { return [] }
+
+        edits = edits.dropFirst(editsInRange.count)
 
         var lines: [String] = []
         var unchangedStart = range.lowerBound
-        for edit in changes {
-            lines += base[unchangedStart..<edit.range.lowerBound]
+
+        for edit in editsInRange {
+            lines += baseLines[unchangedStart..<edit.range.lowerBound]
             lines += edit.replacement
             unchangedStart = edit.range.upperBound
         }
-        lines += base[unchangedStart..<range.upperBound]
+
+        lines += baseLines[unchangedStart..<range.upperBound]
+
         return lines
     }
 
-    private static func keepingBoth(_ local: [String], _ remote: [String]) -> [String] {
-        if local.isEmpty { return remote }
-        if remote.isEmpty || local == remote { return local }
+    private static func keepingBoth(_ localLines: [String], _ remoteLines: [String]) -> [String] {
+        if localLines.isEmpty { return remoteLines }
+        if remoteLines.isEmpty || localLines == remoteLines { return localLines }
 
-        // Copy the local reading, inserting the remote additions at each edit.
-        // Lines shared by both readings are already present in the local copy.
         var lines: [String] = []
-        var start = 0
-        for edit in edits(from: local, to: remote) {
-            lines += local[start..<edit.range.upperBound]
-            lines += edit.replacement
-            start = edit.range.upperBound
+        var copiedUpTo = 0
+
+        // The local reading, with what only the remote one has put in at each edit.
+        for remoteAddition in edits(from: localLines, to: remoteLines) {
+            lines += localLines[copiedUpTo..<remoteAddition.range.upperBound]
+            lines += remoteAddition.replacement
+            copiedUpTo = remoteAddition.range.upperBound
         }
-        lines += local[start...]
+
+        lines += localLines[copiedUpTo...]
+
         return lines
     }
 }

@@ -1,6 +1,5 @@
 import Foundation
 
-/// One saved state of the note.
 public struct Version: Codable, Sendable, Identifiable, Equatable {
     public let id: String
     public let date: Date

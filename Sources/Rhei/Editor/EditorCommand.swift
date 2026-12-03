@@ -1,13 +1,13 @@
 import Foundation
 
-/// Something an editor should do once: put the cursor somewhere, or take focus.
 struct EditorCommand: Equatable {
     enum Action: Equatable {
-        case end
+        case moveToEnd
         case select(NSRange)
         case focus
     }
 
+    /// Two commands with the same action differ, so each of them runs once.
     let id = UUID()
     let action: Action
 
@@ -15,8 +15,9 @@ struct EditorCommand: Equatable {
         self.action = action
     }
 
-    /// Selects the first place `line` appears in `text`; nil when it does not.
-    static func select(_ line: String, in text: String) -> EditorCommand? {
-        text.range(of: line).map { EditorCommand(.select(NSRange($0, in: text))) }
+    static func selecting(_ line: String, in text: String) -> EditorCommand? {
+        guard let lineRange = text.range(of: line) else { return nil }
+
+        return EditorCommand(.select(NSRange(lineRange, in: text)))
     }
 }

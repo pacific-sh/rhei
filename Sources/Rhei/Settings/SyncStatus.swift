@@ -1,24 +1,30 @@
 import SwiftUI
 
-/// "Synced 2 minutes ago", "Syncing…", or what went wrong.
 struct SyncStatus: View {
+    private static let refreshInterval: TimeInterval = 30
+
     let model: AppModel
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { _ in
-            Group {
-                if model.isSyncing {
-                    Text("Syncing…")
-                } else if let message = model.errorMessage {
-                    Text(message).foregroundStyle(.red)
-                } else if let date = model.lastSynced {
-                    Text("Synced \(date.formatted(.relative(presentation: .named)))")
-                        + Text(model.hasUnsentChanges ? " · changes not sent yet" : "")
-                } else {
-                    Text("Not synced yet")
-                }
-            }
-            .lineLimit(2)
+        TimelineView(.periodic(from: .now, by: Self.refreshInterval)) { _ in
+            status
+                .lineLimit(2)
+        }
+    }
+
+    @ViewBuilder private var status: some View {
+        if model.isSyncing {
+            Text("Syncing…")
+        } else if let errorMessage = model.errorMessage {
+            Text(errorMessage)
+                .foregroundStyle(.red)
+        } else if let lastSynced = model.lastSynced {
+            let timeAgo = lastSynced.formatted(.relative(presentation: .named))
+            let unsentNote = model.hasUnsentChanges ? " · changes not sent yet" : ""
+
+            Text("Synced \(timeAgo)") + Text(unsentNote)
+        } else {
+            Text("Not synced yet")
         }
     }
 }

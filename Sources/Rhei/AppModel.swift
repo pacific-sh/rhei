@@ -4,50 +4,41 @@ import RheiGitHub
 import RheiNote
 import RheiSync
 
-/// The note on screen and what happens to it: typing, saving, looking at
-/// the past, search and sync.
 @MainActor @Observable
 final class AppModel {
-    // MARK: The note and the screen
+    private static let draftWriteDelay: Duration = .milliseconds(400)
 
-    /// The note now. The editor writes here on every keystroke.
     private(set) var text = ""
     private(set) var history = History.empty
-    /// Nothing is written until the note has been read: saving before that
-    /// would overwrite it with an empty one.
-    private(set) var isLoaded = false
-    /// What went wrong with the last save or sync, if anything did.
     private(set) var errorMessage: String?
-    /// The past version on screen; nil for the note now, which is editable.
-    private(set) var past: Version?
+
+    /// Nothing is written before the note has been read: a save before that
+    /// would replace the note with an empty one.
+    private(set) var isLoaded = false
+
+    private(set) var pastVersion: Version?
     private(set) var isSearchOpen = false
-    private(set) var query = ""
-    private(set) var hits: [History.Hit] = []
+    private(set) var searchQuery = ""
+    private(set) var searchHits: [History.Hit] = []
     private(set) var editorCommand: EditorCommand?
-    private(set) var pastCommand: EditorCommand?
-
-    var isEditable: Bool { isLoaded && !isChangingRepository && past == nil }
-    var pastDay: History.Day? { past.flatMap(history.day(of:)) }
-
-    // MARK: GitHub and sync
+    private(set) var pastEditorCommand: EditorCommand?
 
     let github = GitHubAccount()
     private(set) var isChangingRepository = false
-    /// Present while connected to a repository.
-    private var syncer: Syncer?
-    /// Where the syncer stands, for Settings.
-    private var checkpoint: SyncState?
-    private let operations = SyncQueue()
-
-    /// "owner/name" of the connected repository.
-    var repository: String? { checkpoint?.repository }
-    var lastSynced: Date? { checkpoint?.lastSynced }
-    var hasUnsentChanges: Bool { checkpoint.map { $0.baseText != text } ?? false }
-    var isSyncing: Bool { operations.isBusy }
 
     private let folder: NoteFolder
-    /// Writes the file a moment after the last keystroke.
-    private var pendingWrite: Task<Void, Never>?
+    private let syncQueue = SyncQueue()
+    private var syncer: Syncer?
+    private var checkpoint: SyncState?
+    private var delayedDraftWrite: Task<Void, Never>?
+
+    var isEditable: Bool { isLoaded && !isChangingRepository && pastVersion == nil }
+    var pastDay: History.Day? { pastVersion.flatMap(history.day(of:)) }
+
+    var connectedRepository: String? { checkpoint?.repository }
+    var lastSynced: Date? { checkpoint?.lastSynced }
+    var hasUnsentChanges: Bool { checkpoint.map { $0.baseText != text } ?? false }
+    var isSyncing: Bool { syncQueue.isBusy }
 
     init(folder: NoteFolder = .standard) {
         self.folder = folder
@@ -55,15 +46,10 @@ final class AppModel {
 
     // MARK: - Loading and saving
 
-    /// At launch: reads the note, takes up the repository connected last
-    /// time, and saves what changed while Rhei was closed.
     func start() async {
         do {
             try await loadNote()
-            github.restore()
-            if let api = github.api, let state = try folder.readState() {
-                restoreConnection(GitHubNote(api: api, state: state), state: state)
-            }
+            try reconnectToSavedRepository()
             try await saveNow().value
         } catch {
             errorMessage = error.localizedDescription
@@ -72,64 +58,86 @@ final class AppModel {
 
     func loadNote() async throws {
         let note = try await folder.open()
+
         text = note.text
         history = note.history
-        editorCommand = EditorCommand(.end)
+        editorCommand = EditorCommand(.moveToEnd)
         isLoaded = true
     }
 
-    /// From the editor, on every change.
-    func edited(_ newText: String) {
+    func noteChanged(to newText: String) {
         guard isLoaded, !isChangingRepository, newText != text else { return }
-        text = newText
 
-        pendingWrite?.cancel()
-        pendingWrite = Task {
-            do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
-            persistDraft()
-        }
+        text = newText
+        writeDraftWhenTypingPauses()
     }
 
-    /// Writes the note to its file, without saving a version. False when
-    /// that failed.
     @discardableResult
     func persistDraft() -> Bool {
         guard isLoaded else { return true }
+
         do {
             try folder.writeNote(text)
+
             return true
         } catch {
             errorMessage = error.localizedDescription
+
             return false
         }
     }
 
-    /// Saves a version and, when connected, pushes it.
     @discardableResult
     func saveNow() -> Task<Void, any Error> {
-        perform(coalescingSaves: true) { try await self.saveCurrentVersion() }
+        runQueued(coalescingSaves: true) {
+            try await self.saveCurrentVersion()
+        }
+    }
+
+    private func writeDraftWhenTypingPauses() {
+        delayedDraftWrite?.cancel()
+
+        delayedDraftWrite = Task {
+            do {
+                try await Task.sleep(for: Self.draftWriteDelay)
+            } catch {
+                return
+            }
+
+            persistDraft()
+        }
     }
 
     private func saveCurrentVersion() async throws {
         guard isLoaded else { return }
+
         let snapshot = text
         try folder.writeNote(snapshot)
-        pendingWrite?.cancel()
+        delayedDraftWrite?.cancel()
+
         if let syncer {
-            apply(try await syncer.push(localText: snapshot))
-        } else if history.versions.last?.text != snapshot {
-            updateHistory(try await folder.saveLocalVersion(snapshot))
+            record(try await syncer.push(localText: snapshot))
+
+            return
+        }
+
+        let hasChangedSinceLastVersion = history.versions.last?.text != snapshot
+
+        if hasChangedSinceLastVersion {
+            replaceHistory(with: try await folder.saveLocalVersion(snapshot))
         }
     }
 
     // MARK: - Sync
 
-    /// Looks for what other devices pushed. Never commits.
-    func pull() async {
+    func pullRemoteChanges() async {
         guard isLoaded, !isSyncing, let syncer else { return }
-        _ = await perform {
-            self.apply(try await syncer.pull(localText: self.text))
-        }.result
+
+        let pull = runQueued {
+            self.record(try await syncer.pull(localText: self.text))
+        }
+
+        _ = await pull.result
     }
 
     func restoreConnection(_ remote: any NoteRemote, state: SyncState) {
@@ -137,146 +145,204 @@ final class AppModel {
         checkpoint = state
     }
 
-    /// Queues `work` behind what is already running, and keeps whether it
-    /// went well.
-    private func perform(
+    private func reconnectToSavedRepository() throws {
+        github.restoreSavedLogin()
+
+        guard let api = github.api, let savedState = try folder.readState() else { return }
+
+        restoreConnection(GitHubNote(api: api, state: savedState), state: savedState)
+    }
+
+    private func runQueued(
         coalescingSaves: Bool = false, _ work: @escaping @MainActor () async throws -> Void
     ) -> Task<Void, any Error> {
-        operations.enqueue(coalescingSaves: coalescingSaves) {
+        syncQueue.enqueue(coalescingSaves: coalescingSaves) {
             do {
                 try await work()
+
                 self.errorMessage = nil
             } catch {
                 self.errorMessage = error.localizedDescription
+
                 throw error
             }
         }
     }
 
     private func makeSyncer(remote: any NoteRemote, state: SyncState) -> Syncer {
-        Syncer(folder: folder, remote: remote, state: state) { @MainActor [weak self] original, merged in
+        Syncer(folder: folder, remote: remote, state: state) { @MainActor [weak self] draftAtStart, mergedNote in
             guard let self else { throw CancellationError() }
-            try adopt(merged, since: original, from: state)
+
+            try adopt(mergedNote, keepingTypingSince: draftAtStart, syncedWith: state)
         }
     }
 
-    /// Takes in the note a sync merged, keeping what was typed since the sync
-    /// started from `original`. `state` is where that syncer began.
-    private func adopt(_ merged: String, since original: String, from state: SyncState) throws {
-        if let checkpoint, !checkpoint.hasSameRemote(as: state) {
-            // The syncer has taken the old repository's checkpoint off the
-            // disk: this draft belongs to the new one.
+    private func adopt(
+        _ mergedNote: String, keepingTypingSince draftAtStart: String, syncedWith syncerState: SyncState
+    ) throws {
+        let comesFromAnotherRepository = checkpoint.map { !$0.hasSameRemote(as: syncerState) } ?? false
+
+        if comesFromAnotherRepository {
+            // The syncer has already taken the old repository's checkpoint off the disk.
             syncer = nil
-            self.checkpoint = nil
+            checkpoint = nil
         }
-        let draft = LineMerge.merge(base: original, ours: text, theirs: merged)
-        try folder.writeNote(draft)
-        text = draft
+
+        let noteWithTypingSince = LineMerge.merge(base: draftAtStart, ours: text, theirs: mergedNote)
+
+        try folder.writeNote(noteWithTypingSince)
+        text = noteWithTypingSince
     }
 
-    private func apply(_ outcome: Syncer.Outcome) {
+    private func record(_ outcome: Syncer.Outcome) {
         checkpoint = outcome.state
-        if let history = outcome.history { updateHistory(history) }
+
+        if let exchangedHistory = outcome.history {
+            replaceHistory(with: exchangedHistory)
+        }
     }
 
-    private func updateHistory(_ new: History) {
-        history = new
-        if let past, !new.versions.contains(where: { $0.id == past.id }) { self.past = nil }
-        if isSearchOpen { setQuery(query) }
+    private func replaceHistory(with newHistory: History) {
+        history = newHistory
+
+        if let pastVersion, !newHistory.versions.contains(where: { $0.id == pastVersion.id }) {
+            self.pastVersion = nil
+        }
+
+        if isSearchOpen {
+            search(for: searchQuery)
+        }
     }
 
     // MARK: - Time
 
-    /// Shows a past version, read-only; nil returns to the note now.
-    func show(_ version: Version?) {
-        guard version?.id != past?.id else { return }
-        past = version
-        pastCommand = nil
-        if version == nil { editorCommand = EditorCommand(.focus) }
+    func show(_ version: Version) {
+        guard version.id != pastVersion?.id else { return }
+
+        pastVersion = version
+        pastEditorCommand = nil
     }
 
-    /// Esc closes search, then returns to now. False when there was nothing
-    /// to leave.
+    func returnToNow() {
+        guard pastVersion != nil else { return }
+
+        pastVersion = nil
+        pastEditorCommand = nil
+        editorCommand = EditorCommand(.focus)
+    }
+
     @discardableResult
-    func escape() -> Bool {
+    func handleEscape() -> Bool {
         if isSearchOpen {
-            isSearchOpen = false
-            if past == nil { editorCommand = EditorCommand(.focus) }
+            closeSearch()
+
             return true
         }
-        if past != nil {
-            show(nil)
+
+        if pastVersion != nil {
+            returnToNow()
+
             return true
         }
+
         return false
     }
 
     // MARK: - Search
 
     func openSearch() {
-        setQuery("")
+        search(for: "")
         isSearchOpen = true
     }
 
-    func setQuery(_ query: String) {
-        self.query = query
-        hits = history.search(query, current: text)
+    func closeSearch() {
+        isSearchOpen = false
+
+        if pastVersion == nil {
+            editorCommand = EditorCommand(.focus)
+        }
     }
 
-    /// Lines in the note now are selected in the editor; older ones open the
-    /// version they first appeared in.
+    func search(for query: String) {
+        searchQuery = query
+        searchHits = history.search(query, currentNote: text)
+    }
+
     func open(_ hit: History.Hit) {
         isSearchOpen = false
-        if hit.isCurrent {
-            show(nil)
-            if let select = EditorCommand.select(hit.text, in: text) { editorCommand = select }
-        } else if let version = hit.first {
-            show(version)
-            pastCommand = .select(hit.text, in: version.text)
+
+        if hit.isInCurrentNote {
+            returnToNow()
+
+            if let selectLine = EditorCommand.selecting(hit.text, in: text) {
+                editorCommand = selectLine
+            }
+        } else if let firstVersion = hit.firstVersion {
+            show(firstVersion)
+            pastEditorCommand = .selecting(hit.text, in: firstVersion.text)
         }
     }
 
     // MARK: - GitHub
 
-    func choose(_ repository: GitHubAPI.Repository) async throws {
-        guard repository.fullName != self.repository else { return }
-        try await changeRepository { try await self.destination(for: repository) }
+    func connect(to repository: GitHubAPI.Repository) async throws {
+        guard repository.fullName != connectedRepository else { return }
+
+        try await switchRepository {
+            try await self.destination(for: repository)
+        }
     }
 
-    func createRepository(_ name: String) async throws {
-        try await changeRepository { try await self.destination(for: self.github.createRepository(name)) }
+    func createRepositoryAndConnect(named name: String) async throws {
+        try await switchRepository {
+            let repository = try await self.github.createRepository(name)
+
+            return try await self.destination(for: repository)
+        }
     }
 
-    private func destination(for repository: GitHubAPI.Repository) async throws -> RepositoryDestination {
-        // A folder an earlier Rhei kept in git sends that history along the
-        // first time it connects.
-        try await github.destination(for: repository, importing: syncer == nil ? folder.gitRepository : nil)
-    }
-
-    /// Sends the note to the repository it leaves, then connects to the one
-    /// `destination` opens.
-    func changeRepository(_ destination: @escaping @MainActor () async throws -> RepositoryDestination) async throws {
-        try await perform {
+    func switchRepository(
+        to makeDestination: @escaping @MainActor () async throws -> RepositoryDestination
+    ) async throws {
+        let switching = runQueued {
             guard self.isLoaded else { throw CancellationError() }
+
             self.isChangingRepository = true
+
             defer { self.isChangingRepository = false }
 
             // The outgoing draft must be safe before any incoming note replaces it.
             try await self.saveCurrentVersion()
-            let target = try await destination()
-            let next = self.makeSyncer(remote: target.remote, state: target.state)
-            let outcome = try await next.connect(localText: self.text, importedCommit: target.importedCommit)
-            self.syncer = next
-            self.apply(outcome)
-        }.value
+
+            let destination = try await makeDestination()
+            let newSyncer = self.makeSyncer(remote: destination.remote, state: destination.state)
+
+            let outcome = try await newSyncer.connect(
+                localText: self.text, importedCommit: destination.importedCommit
+            )
+
+            self.syncer = newSyncer
+            self.record(outcome)
+        }
+
+        try await switching.value
     }
 
     func logOut() async throws {
-        try await perform {
+        let loggingOut = runQueued {
             try self.folder.removeState()
+
             self.syncer = nil
             self.checkpoint = nil
             self.github.signOut()
-        }.value
+        }
+
+        try await loggingOut.value
+    }
+
+    private func destination(for repository: GitHubAPI.Repository) async throws -> RepositoryDestination {
+        let historyKeptInGit = syncer == nil ? folder.gitRepository : nil
+
+        return try await github.destination(for: repository, importingHistoryFrom: historyKeptInGit)
     }
 }

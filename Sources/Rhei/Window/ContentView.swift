@@ -1,62 +1,80 @@
 import SwiftUI
 
 struct ContentView: View {
+    private static let timelineWidth: CGFloat = 40
+
     let model: AppModel
 
     var body: some View {
+        let isShowingNow = model.pastVersion == nil
+
         ZStack(alignment: .top) {
-            // Always alive, so undo and scroll survive a look at the past.
+            // Stays alive under a past version, so undo and scroll survive the look back.
             NoteEditor(
                 text: model.text,
                 command: model.editorCommand,
                 isEditable: model.isEditable,
-                onChange: model.edited
+                onChange: model.noteChanged(to:)
             )
-            .opacity(model.past == nil ? 1 : 0)
-            .allowsHitTesting(model.past == nil)
+            .opacity(isShowingNow ? 1 : 0)
+            .allowsHitTesting(isShowingNow)
 
-            if let past = model.past {
-                NoteEditor(text: past.text, command: model.pastCommand)
+            if let pastVersion = model.pastVersion {
+                NoteEditor(text: pastVersion.text, command: model.pastEditorCommand)
             }
         }
-        // Over the right edge rather than beside the text, so the text and
-        // search are centred in the window.
         .overlay(alignment: .trailing) {
             TimelineRail(model: model)
-                .frame(width: 40)
+                .frame(width: Self.timelineWidth)
         }
-        // Text and timeline both fade out at the top and bottom edges.
-        .overlay(alignment: .top) { EdgeFade(edge: .top) }
-        .overlay(alignment: .bottom) { EdgeFade(edge: .bottom) }
+        .overlay(alignment: .top) {
+            EdgeFade(edge: .top)
+        }
         .overlay(alignment: .bottom) {
-            if model.past != nil {
-                BackToNow { model.show(nil) }
+            EdgeFade(edge: .bottom)
+        }
+        .overlay(alignment: .bottom) {
+            if !isShowingNow {
+                BackToNow(action: model.returnToNow)
                     .padding(16)
             }
         }
         .overlay(alignment: .bottomLeading) {
-            if let message = model.errorMessage {
-                Text(message)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.red)
-                    .lineLimit(1)
-                    .padding(8)
+            if let errorMessage = model.errorMessage {
+                errorLine(errorMessage)
             }
         }
         .overlay(alignment: .top) {
             if model.isSearchOpen {
-                ZStack(alignment: .top) {
-                    // A click anywhere else closes search.
-                    Color.black.opacity(0.001)
-                        .onTapGesture { model.escape() }
-                    SearchPanel(model: model)
-                        .padding(.top, 40)
-                        .padding(.horizontal, 20)
-                }
+                searchOverNote
             }
         }
         .background(Color.page)
         .ignoresSafeArea()
         .frame(minWidth: 420, minHeight: 320)
+    }
+
+    private var searchOverNote: some View {
+        ZStack(alignment: .top) {
+            clickOutsideCatcher
+                .onTapGesture(perform: model.closeSearch)
+
+            SearchPanel(model: model)
+                .padding(.top, 40)
+                .padding(.horizontal, 20)
+        }
+    }
+
+    /// A fully clear colour would let clicks through.
+    private var clickOutsideCatcher: some View {
+        Color.black.opacity(0.001)
+    }
+
+    private func errorLine(_ message: String) -> some View {
+        Text(message)
+            .font(.system(size: 12))
+            .foregroundStyle(.red)
+            .lineLimit(1)
+            .padding(8)
     }
 }

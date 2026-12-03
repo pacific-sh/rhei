@@ -5,6 +5,7 @@ struct LineMergeTests {
     @Test("lines added on both devices are both kept")
     func bothAdditionsKept() {
         let merged = LineMerge.merge(base: "a\n\nb", ours: "a\n\nb\n\nmac", theirs: "a\n\nb\n\nphone")
+
         #expect(merged.contains("mac") && merged.contains("phone"))
         #expect(merged.hasPrefix("a\n\nb"))
     }
@@ -16,14 +17,18 @@ struct LineMergeTests {
             ours: "buy milk\n\nrent flat",
             theirs: "buy milk\n\ncall mom\n\nrent flat\n\nnew idea"
         )
+
         #expect(merged == "buy milk\n\nrent flat\n\nnew idea")
     }
 
     @Test("the same line changed differently keeps both")
     func clashKeepsBoth() {
         let merged = LineMerge.merge(
-            base: "a\nflat in glasgow\nb", ours: "a\nflat in glasgow!\nb", theirs: "a\nflat in edinburgh\nb"
+            base: "a\nflat in glasgow\nb",
+            ours: "a\nflat in glasgow!\nb",
+            theirs: "a\nflat in edinburgh\nb"
         )
+
         #expect(merged == "a\nflat in glasgow!\nflat in edinburgh\nb")
     }
 
@@ -51,7 +56,9 @@ struct LineMergeTests {
     @Test("repeated lines in a clash keep their order")
     func repeatedLinesKeepOrder() {
         let merged = LineMerge.merge(base: "start", ours: "start\na\nb", theirs: "start\nx\na\na")
-        #expect(merged.components(separatedBy: "\n").filter { $0 == "a" }.count == 2)
+        let mergedLines = merged.components(separatedBy: "\n")
+
+        #expect(mergedLines.filter { $0 == "a" }.count == 2)
         #expect(merged.contains("x\na"))
     }
 }

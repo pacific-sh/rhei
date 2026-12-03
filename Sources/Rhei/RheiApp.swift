@@ -2,32 +2,31 @@ import SwiftUI
 
 @main
 struct RheiApp: App {
+    private static let pullInterval: Duration = .seconds(10 * 60)
+
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
     @AppStorage(Preferences.syncHours) private var syncHours = Preferences.defaultSyncHours
 
-    /// While Rhei is in front, how often it looks for changes from other
-    /// devices. Looking costs nothing when there are none, and pulling never
-    /// commits.
-    private static let pullInterval: Duration = .seconds(10 * 60)
-
     private var model: AppModel { delegate.model }
+
+    private var pushInterval: Duration {
+        let hours = syncHours > 0 ? syncHours : Preferences.defaultSyncHours
+
+        return .seconds(hours * 3600)
+    }
 
     var body: some Scene {
         Window("Rhei", id: "main") {
             ContentView(model: model)
-                .background(WindowStyle())
-                // Versions are saved and pushed at launch, on quit, on ⌘S, and
-                // every few hours while the window is open. Typing only writes
-                // the file, so nothing is lost in between.
+                .background(QuietTitleBar())
                 .task(id: syncHours) {
-                    let hours = syncHours > 0 ? syncHours : Preferences.defaultSyncHours
-                    await every(.seconds(hours * 3600)) {
-                        if model.isLoaded { _ = await model.saveNow().result }
+                    await repeatEvery(pushInterval) {
+                        await pushIfLoaded()
                     }
                 }
                 .task {
-                    await every(Self.pullInterval) {
-                        if NSApp.isActive { await model.pull() }
+                    await repeatEvery(Self.pullInterval) {
+                        await pullWhileInFront()
                     }
                 }
         }
@@ -35,10 +34,12 @@ struct RheiApp: App {
         .defaultSize(width: 860, height: 720)
         .commands {
             CommandGroup(replacing: .newItem) {}
+
             CommandGroup(replacing: .saveItem) {
                 Button("Save") { model.saveNow() }
                     .keyboardShortcut("s")
             }
+
             CommandGroup(replacing: .textEditing) {
                 Button("Search") { model.openSearch() }
                     .keyboardShortcut("f")
@@ -49,13 +50,29 @@ struct RheiApp: App {
             SettingsView(model: model)
         }
     }
+
+    private func pushIfLoaded() async {
+        guard model.isLoaded else { return }
+
+        _ = await model.saveNow().result
+    }
+
+    private func pullWhileInFront() async {
+        guard NSApp.isActive else { return }
+
+        await model.pullRemoteChanges()
+    }
 }
 
-/// Runs `action` every `interval`, until the task it is in is cancelled.
 @MainActor
-private func every(_ interval: Duration, _ action: () async -> Void) async {
+private func repeatEvery(_ interval: Duration, _ action: () async -> Void) async {
     while true {
-        do { try await Task.sleep(for: interval) } catch { return }
+        do {
+            try await Task.sleep(for: interval)
+        } catch {
+            return
+        }
+
         await action()
     }
 }

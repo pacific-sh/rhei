@@ -1,35 +1,39 @@
 import Foundation
 import RheiSync
 
-/// One pause between checking the remote and receiving its reply, so the test
-/// can type, save or switch repositories at that exact point.
+/// Pauses once, between checking the remote and receiving its reply, so a
+/// test can type, save or switch repositories at exactly that point.
 actor PausedRemote: NoteRemote {
-    /// Finishes when the first request has arrived.
-    let requested = AsyncStream<Void>.makeStream()
-    /// Finish it to let the first request through.
-    let resume = AsyncStream<Void>.makeStream()
-    private var isFirstRequest = true
-    private let incoming: String
-    private(set) var uploaded: String?
-    private var rejectsWrites = false
+    let firstRequestArrived = AsyncStream<Void>.makeStream()
+    let letFirstRequestThrough = AsyncStream<Void>.makeStream()
 
-    init(incoming: String = "base\nphone") {
-        self.incoming = incoming
+    private(set) var uploadedText: String?
+
+    private let noteFromOtherDevice: String
+    private var isFirstRequest = true
+    private var refusesWrites = false
+
+    init(noteFromOtherDevice: String = "base\nphone") {
+        self.noteFromOtherDevice = noteFromOtherDevice
     }
 
-    func refuseWrites() { rejectsWrites = true }
+    func refuseWrites() {
+        refusesWrites = true
+    }
 
     func head(ifNoneMatch etag: String?) async -> RemoteHead {
         if isFirstRequest {
             isFirstRequest = false
-            requested.continuation.finish()
-            for await _ in resume.stream {}
+            firstRequestArrived.continuation.finish()
+
+            for await _ in letFirstRequestThrough.stream {}
         }
+
         return etag == "next" ? .unchanged : .at(commit: "next", etag: "next")
     }
 
     func file(at commit: String) -> RemoteFile? {
-        RemoteFile(text: incoming, blob: "blob")
+        RemoteFile(text: noteFromOtherDevice, blob: "blob")
     }
 
     func commits(after commit: String?) -> [RemoteCommit] {
@@ -37,8 +41,12 @@ actor PausedRemote: NoteRemote {
     }
 
     func put(_ text: String, replacing blob: String?, date: Date) throws -> PushedCommit {
-        if rejectsWrites { throw URLError(.notConnectedToInternet) }
-        uploaded = text
+        if refusesWrites {
+            throw URLError(.notConnectedToInternet)
+        }
+
+        uploadedText = text
+
         return PushedCommit(commit: "uploaded", blob: "upload", date: date)
     }
 }

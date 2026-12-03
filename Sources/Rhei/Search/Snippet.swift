@@ -1,64 +1,92 @@
 import SwiftUI
 
-/// A search result cut to fit a row. A long line starts near its first match,
-/// so the match is in view, and everything that matched is marked.
-///
-/// Matching runs on the plain string and the marked text is built in pieces:
-/// searching inside an AttributedString is far too slow for long lines.
+/// Matching runs on the plain string and the highlighted text is built in
+/// pieces: searching inside an AttributedString is far too slow for long lines.
 struct Snippet {
-    /// The part of the line the row shows.
+    private static let ignoringCaseAndAccents: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+    private static let longestShownLine = 160
+    private static let farthestMatchShownFromStart = 24
+    private static let contextBeforeFirstMatch = 12
+
     let text: Substring
-    /// The line's beginning was left out.
-    let isCut: Bool
-    /// What matched in `text`, in order, without overlaps.
+    let isCutAtStart: Bool
     let matches: [Range<String.Index>]
 
-    private static let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
-    /// More characters than a row has room for.
-    private static let length = 160
-
     init(line: String, query: String) {
-        let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        let queryWords = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        let start = Self.start(of: line, showingFirstMatchOf: queryWords)
+        let end = line.index(start, offsetBy: Self.longestShownLine, limitedBy: line.endIndex) ?? line.endIndex
+        let shownText = line[start..<end]
 
-        // A line whose first match is far in starts a word or two before it.
-        var start = line.startIndex
-        let first = words.compactMap { line.range(of: $0, options: Self.options)?.lowerBound }.min()
-        if let first, line.distance(from: line.startIndex, to: first) > 24 {
-            start = line.index(first, offsetBy: -12)
-            if let space = line[start..<first].firstIndex(of: " ") { start = line.index(after: space) }
-        }
-        let end = line.index(start, offsetBy: Self.length, limitedBy: line.endIndex) ?? line.endIndex
-        let text = line[start..<end]
-
-        var found: [Range<String.Index>] = []
-        for word in words {
-            var from = text.startIndex
-            while let match = text.range(of: word, options: Self.options, range: from..<text.endIndex) {
-                found.append(match)
-                from = match.upperBound
-            }
-        }
-        var matches: [Range<String.Index>] = []
-        for match in found.sorted(by: { $0.lowerBound < $1.lowerBound }) {
-            if match.lowerBound >= matches.last?.upperBound ?? text.startIndex { matches.append(match) }
-        }
-
-        self.text = text
-        self.isCut = start > line.startIndex
-        self.matches = matches
+        text = shownText
+        isCutAtStart = start > line.startIndex
+        matches = Self.matchesWithoutOverlaps(of: queryWords, in: shownText)
     }
 
     var highlighted: AttributedString {
-        var result = AttributedString(isCut ? "…" : "")
-        var cursor = text.startIndex
+        var highlightedText = AttributedString(isCutAtStart ? "…" : "")
+        var plainStart = text.startIndex
+
         for match in matches {
-            result += AttributedString(text[cursor..<match.lowerBound])
-            var marked = AttributedString(text[match])
-            marked.backgroundColor = Color.primary.opacity(0.16)
-            result += marked
-            cursor = match.upperBound
+            var highlightedMatch = AttributedString(text[match])
+            highlightedMatch.backgroundColor = Color.primary.opacity(0.16)
+
+            highlightedText += AttributedString(text[plainStart..<match.lowerBound])
+            highlightedText += highlightedMatch
+            plainStart = match.upperBound
         }
-        result += AttributedString(text[cursor...])
-        return result
+
+        highlightedText += AttributedString(text[plainStart...])
+
+        return highlightedText
+    }
+
+    private static func start(of line: String, showingFirstMatchOf queryWords: [String]) -> String.Index {
+        let firstMatch = queryWords
+            .compactMap { line.range(of: $0, options: ignoringCaseAndAccents)?.lowerBound }
+            .min()
+
+        guard let firstMatch,
+              line.distance(from: line.startIndex, to: firstMatch) > farthestMatchShownFromStart
+        else { return line.startIndex }
+
+        let contextStart = line.index(firstMatch, offsetBy: -contextBeforeFirstMatch)
+
+        if let spaceBeforeWord = line[contextStart..<firstMatch].firstIndex(of: " ") {
+            return line.index(after: spaceBeforeWord)
+        }
+
+        return contextStart
+    }
+
+    private static func matchesWithoutOverlaps(of queryWords: [String], in text: Substring) -> [Range<String.Index>] {
+        var everyMatch: [Range<String.Index>] = []
+
+        for word in queryWords {
+            var searchStart = text.startIndex
+
+            while let match = nextMatch(of: word, in: text, from: searchStart) {
+                everyMatch.append(match)
+                searchStart = match.upperBound
+            }
+        }
+
+        var matchesWithoutOverlaps: [Range<String.Index>] = []
+
+        for match in everyMatch.sorted(by: { $0.lowerBound < $1.lowerBound }) {
+            let endOfPreviousMatch = matchesWithoutOverlaps.last?.upperBound ?? text.startIndex
+
+            if match.lowerBound >= endOfPreviousMatch {
+                matchesWithoutOverlaps.append(match)
+            }
+        }
+
+        return matchesWithoutOverlaps
+    }
+
+    private static func nextMatch(
+        of word: String, in text: Substring, from searchStart: String.Index
+    ) -> Range<String.Index>? {
+        text.range(of: word, options: ignoringCaseAndAccents, range: searchStart..<text.endIndex)
     }
 }

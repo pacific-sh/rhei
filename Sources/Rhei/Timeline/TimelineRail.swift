@@ -1,110 +1,131 @@
 import RheiNote
 import SwiftUI
 
-/// A column of short dashes, one per day the note changed, the last one now.
-/// Hidden until the pointer is over it, or while a past day is on screen.
-/// The day on screen is darker. Hover shows the date; click or drag picks a day.
 struct TimelineRail: View {
-    let model: AppModel
-    /// The dash under the pointer.
-    @State private var hovered: Int?
-    @State private var isPointerInside = false
+    private static let dashPitch: CGFloat = 8
+    private static let dashSize = CGSize(width: 20, height: 2)
+    private static let clearanceFromEdgeFades: CGFloat = 36
 
-    private static let pitch: CGFloat = 8
+    let model: AppModel
+
+    @State private var hoveredDash: Int?
+    @State private var isPointerInRail = false
 
     var body: some View {
-        let days = self.days
-        let selected = selected(in: days)
-        let isVisible = isPointerInside || hovered != nil || model.past != nil
+        let pastDays = self.pastDays
+        let selectedDash = dash(showing: model.pastDay, among: pastDays)
+        let isVisible = isPointerInRail || hoveredDash != nil || model.pastVersion != nil
 
-        GeometryReader { outer in
-            // Built once the history is in, so it opens at the bottom (now)
-            // without scrolling it there, which would also move the note.
+        GeometryReader { rail in
+            // Built only once the history is in, so that it opens at the
+            // bottom without being scrolled there, which would move the note too.
             if model.isLoaded {
                 ScrollViewReader { scroller in
                     ScrollView(.vertical, showsIndicators: false) {
-                        dashes(days, selected: selected)
+                        dashes(for: pastDays, selectedDash: selectedDash)
                             .opacity(isVisible ? 1 : 0)
                             .animation(.easeOut(duration: 0.15), value: isVisible)
-                            .overlay { pointer(days) }
-                            // Mostly clear of the edge fades, so the first day and
-                            // now stay visible when scrolled to the ends.
-                            .padding(.vertical, 36)
-                            .frame(maxWidth: .infinity, minHeight: outer.size.height)
+                            .overlay { pointerCatcher(over: pastDays) }
+                            .padding(.vertical, Self.clearanceFromEdgeFades)
+                            .frame(maxWidth: .infinity, minHeight: rail.size.height)
                             .background(NoBounce())
                     }
-                    // Lets the date label reach out over the note.
                     .scrollClipDisabled()
                     .defaultScrollAnchor(.bottom)
-                    .onChange(of: selected) {
-                        // Picked elsewhere (search): bring it into view. Not while
-                        // pointing at the rail, so dashes never move under the cursor.
-                        if hovered == nil { scroller.scrollTo(selected, anchor: .center) }
+                    .onChange(of: selectedDash) {
+                        let isPickedElsewhere = hoveredDash == nil
+
+                        // Dashes must never move under the pointer.
+                        if isPickedElsewhere {
+                            scroller.scrollTo(selectedDash, anchor: .center)
+                        }
                     }
                 }
             }
         }
         .contentShape(Rectangle())
-        .onHover { isPointerInside = $0 }
+        .onHover { isPointerInRail = $0 }
     }
 
-    /// One dash per day, and one more for now.
-    private func dashes(_ days: [History.Day], selected: Int) -> some View {
-        VStack(spacing: 0) {
-            ForEach(0...days.count, id: \.self) { index in
-                let isDark = index == selected || index == hovered
+    /// Today's changes are part of now.
+    private var pastDays: [History.Day] {
+        let startOfToday = Calendar.current.startOfDay(for: .now)
+
+        return model.history.days.filter { $0.date < startOfToday }
+    }
+
+    private func dashes(for pastDays: [History.Day], selectedDash: Int) -> some View {
+        let nowDash = pastDays.count
+
+        return VStack(spacing: 0) {
+            ForEach(0...nowDash, id: \.self) { dash in
+                let isHighlighted = dash == selectedDash || dash == hoveredDash
+
                 Capsule()
-                    .fill(Color(nsColor: isDark ? .tertiaryLabelColor : .quaternaryLabelColor))
-                    .frame(width: 20, height: 2)
+                    .fill(Color(nsColor: isHighlighted ? .tertiaryLabelColor : .quaternaryLabelColor))
+                    .frame(width: Self.dashSize.width, height: Self.dashSize.height)
                     .frame(maxWidth: .infinity)
-                    .frame(height: Self.pitch)
+                    .frame(height: Self.dashPitch)
                     .overlay(alignment: .leading) {
-                        if index == hovered {
-                            DateLabel(text: day(at: index, in: days)?.date.dayLabel ?? "Now")
+                        if dash == hoveredDash {
+                            DateLabel(text: label(for: dash, among: pastDays))
                         }
                     }
-                    .id(index)
+                    .id(dash)
             }
         }
     }
 
-    /// Takes hover, clicks and drags over the dashes.
-    private func pointer(_ days: [History.Day]) -> some View {
+    private func pointerCatcher(over pastDays: [History.Day]) -> some View {
         Color.clear
             .contentShape(Rectangle())
-            .onContinuousHover { phase in
-                switch phase {
-                case .active(let location): hovered = index(at: location.y, in: days)
-                case .ended: hovered = nil
+            .onContinuousHover { hover in
+                switch hover {
+                case .active(let pointer):
+                    hoveredDash = dash(at: pointer.y, among: pastDays)
+
+                case .ended:
+                    hoveredDash = nil
                 }
             }
             .gesture(
-                DragGesture(minimumDistance: 0).onChanged { value in
-                    let index = index(at: value.location.y, in: days)
-                    hovered = index
-                    model.show(day(at: index, in: days)?.last)
+                DragGesture(minimumDistance: 0).onChanged { drag in
+                    let dash = dash(at: drag.location.y, among: pastDays)
+
+                    hoveredDash = dash
+                    show(dash, among: pastDays)
                 }
             )
     }
 
-    /// Days before today, oldest first. Today's changes are part of now.
-    private var days: [History.Day] {
-        let today = Calendar.current.startOfDay(for: .now)
-        return model.history.days.filter { $0.date < today }
+    private func show(_ dash: Int, among pastDays: [History.Day]) {
+        if let pastDay = pastDay(at: dash, among: pastDays) {
+            model.show(pastDay.lastVersion)
+        } else {
+            model.returnToNow()
+        }
     }
 
-    /// The day a dash stands for; nil for the last dash, which is now.
-    private func day(at index: Int, in days: [History.Day]) -> History.Day? {
-        days.indices.contains(index) ? days[index] : nil
+    private func label(for dash: Int, among pastDays: [History.Day]) -> String {
+        pastDay(at: dash, among: pastDays)?.date.dayLabel ?? "Now"
     }
 
-    /// The dash of the day on screen.
-    private func selected(in days: [History.Day]) -> Int {
-        guard let day = model.pastDay else { return days.count }
-        return days.firstIndex { $0.id == day.id } ?? days.count
+    private func pastDay(at dash: Int, among pastDays: [History.Day]) -> History.Day? {
+        pastDays.indices.contains(dash) ? pastDays[dash] : nil
     }
 
-    private func index(at y: CGFloat, in days: [History.Day]) -> Int {
-        min(days.count, max(0, Int(y / Self.pitch)))
+    private func dash(showing day: History.Day?, among pastDays: [History.Day]) -> Int {
+        let nowDash = pastDays.count
+
+        guard let day else { return nowDash }
+
+        return pastDays.firstIndex { $0.id == day.id } ?? nowDash
+    }
+
+    private func dash(at height: CGFloat, among pastDays: [History.Day]) -> Int {
+        let nowDash = pastDays.count
+        let dashUnderPointer = Int(height / Self.dashPitch)
+
+        return min(nowDash, max(0, dashUnderPointer))
     }
 }
