@@ -1,7 +1,5 @@
 import AppKit
 
-/// The look, after Hundred Rabbits' Left: a small monospaced font, muted
-/// greys, an 80-character column.
 @MainActor
 enum Style {
     static let fontSize: CGFloat = 13
