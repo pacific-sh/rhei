@@ -11,7 +11,7 @@ struct RheiApp: App {
             ContentView(model: model)
                 .background(WindowStyle())
                 .task {
-                    appDelegate.model = model
+                    appDelegate.attach(model)
                     await model.start()
                 }
         }
@@ -30,56 +30,8 @@ struct RheiApp: App {
         }
 
         Settings {
-            SettingsView(model: model)
+            SettingsView(model: model, intervalChanged: appDelegate.scheduleSaves)
         }
-    }
-}
-
-@MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
-    weak var model: AppModel?
-
-    func applicationDidFinishLaunching(_ notification: Notification) {
-        // Needed when run straight from `swift run`, without an app bundle.
-        NSApp.setActivationPolicy(.regular)
-        NSApp.activate()
-        Appearance.apply(UserDefaults.standard.string(forKey: Appearance.key) ?? Appearance.system)
-        #if DEBUG
-        Debug.applyAppearance()
-        #endif
-    }
-
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        true
-    }
-
-    private var quitting = false
-
-    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let model, model.isLoaded else { return .terminateNow }
-        guard !quitting else { return .terminateLater }
-        guard model.persistDraft() else { return .terminateCancel }
-
-        quitting = true
-        var replied = false
-        func reply() {
-            guard !replied else { return }
-            replied = true
-            quitting = false
-            sender.reply(toApplicationShouldTerminate: model.persistDraft())
-        }
-
-        let save = model.saveNow()
-        let deadline = Task {
-            try await Task.sleep(for: .seconds(10))
-            reply()
-        }
-        Task {
-            _ = await save.result
-            deadline.cancel()
-            reply()
-        }
-        return .terminateLater
     }
 }
 

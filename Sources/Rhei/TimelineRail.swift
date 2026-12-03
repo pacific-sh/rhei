@@ -14,7 +14,7 @@ struct TimelineRail: View {
     var body: some View {
         let items = self.items
         let selected = selectedIndex(items)
-        let visible = railHovered || hoverIndex != nil || model.viewing != nil
+        let visible = railHovered || hoverIndex != nil || model.viewedVersion != nil
 
         GeometryReader { outer in
             // Built once the history is in, so it opens at the bottom (now)

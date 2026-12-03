@@ -17,6 +17,23 @@ public struct NoteFolder: Sendable {
     private var historyURL: URL { metaURL.appending(path: "history.json") }
     private var stateURL: URL { metaURL.appending(path: "sync.json") }
 
+    public func open() async throws -> (text: String, history: History) {
+        try prepare()
+        #if os(macOS)
+        if !hasHistory, let gitRepository {
+            try writeHistory(gitRepository.versions())
+        }
+        #endif
+        return (try readNote(), History(versions: try readHistory()))
+    }
+
+    #if os(macOS)
+    public var gitRepository: GitRepository? {
+        guard FileManager.default.fileExists(atPath: root.appending(path: ".git").path) else { return nil }
+        return GitRepository(root: root)
+    }
+    #endif
+
     /// A new folder starts with `welcome` as its note.
     public func prepare() throws {
         let files = FileManager.default
@@ -75,6 +92,11 @@ public struct NoteFolder: Sendable {
 
     public func writeHistory(_ versions: [Version]) throws {
         try Self.encoder.encode(versions).write(to: historyURL, options: .atomic)
+    }
+
+    public func saveLocalVersion(_ text: String) async throws -> History {
+        let version = Version(id: "local-\(UUID().uuidString)", date: .now, text: text)
+        return History(versions: try appendHistory([version]))
     }
 
     /// Adds versions not already there, keeping date order.
