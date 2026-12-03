@@ -5,35 +5,40 @@ import Security
 /// certificate, so a rebuilt Rhei is still the same app to the keychain and
 /// is not asked again.
 public enum TokenStore {
-    private static let service = "app.rhei.github"
-    private static let account = "token"
+    public struct KeychainError: LocalizedError, Sendable {
+        let status: OSStatus
+        public var errorDescription: String? {
+            SecCopyErrorMessageString(status, nil) as String? ?? "Couldn’t save to the keychain (\(status))"
+        }
+    }
+
+    private static var query: [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "app.rhei.github",
+            kSecAttrAccount as String: "token",
+        ]
+    }
 
     public static func load() -> String? {
-        var query = baseQuery
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        let search = query.merging([kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]) { $1 }
         var result: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data,
+        guard SecItemCopyMatching(search as CFDictionary, &result) == errSecSuccess, let data = result as? Data,
               let token = String(data: data, encoding: .utf8), !token.isEmpty else { return nil }
         return token
     }
 
     public static func save(_ token: String) throws {
-        SecItemDelete(baseQuery as CFDictionary)
-        var item = baseQuery
-        item[kSecValueData as String] = Data(token.utf8)
-        item[kSecAttrLabel as String] = "Rhei GitHub token"
+        delete()
+        let item = query.merging([
+            kSecValueData as String: Data(token.utf8),
+            kSecAttrLabel as String: "Rhei GitHub token",
+        ]) { $1 }
         let status = SecItemAdd(item as CFDictionary, nil)
-        guard status == errSecSuccess else {
-            throw GitHubError(status: Int(status), message: SecCopyErrorMessageString(status, nil) as String? ?? "Couldn't save to the keychain")
-        }
+        guard status == errSecSuccess else { throw KeychainError(status: status) }
     }
 
     public static func delete() {
-        SecItemDelete(baseQuery as CFDictionary)
-    }
-
-    private static var baseQuery: [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
+        SecItemDelete(query as CFDictionary)
     }
 }

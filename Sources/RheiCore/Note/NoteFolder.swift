@@ -26,30 +26,6 @@ public struct NoteFolder: Sendable {
         }
     }
 
-    /// The first note: how Rhei works, in the same short lines it is for.
-    public static let welcome = """
-    No one steps in the same river twice. This note is the river.
-
-    Writing
-    - One line at a time. New things go at the bottom.
-    - Done with something? Delete the line.
-
-    Timeline
-    - Point at the right edge to see the days.
-    - Click a day to read the note as it was. Esc comes back.
-    - Nothing you delete is lost: every day is kept.
-
-    Search
-    - ⌘F searches everything you ever wrote, even lines deleted long ago.
-
-    Sync
-    - ⌘, connects a private GitHub repository.
-    - The note is sent at launch, on quit, on ⌘S and every few hours.
-
-    Delete all of this, and begin.
-
-    """
-
     // MARK: Note
 
     public func readNote() throws -> String {
@@ -77,8 +53,7 @@ public struct NoteFolder: Sendable {
         try Self.encoder.encode(versions).write(to: historyURL, options: .atomic)
     }
 
-    /// Adds versions not already there, keeping date order.
-    @discardableResult
+    /// Adds versions not already there, keeping date order. Returns every version.
     public func appendHistory(_ new: [Version]) throws -> [Version] {
         var versions = try readHistory()
         var known = Set(versions.map(\.id))
@@ -90,13 +65,23 @@ public struct NoteFolder: Sendable {
         return versions
     }
 
-    // MARK: Sync state
+    // Years of versions take a moment to read and index, so these two are
+    // async: they run off the caller's actor.
 
-    public func readState() -> SyncState? {
-        try? loadState()
+    /// Every version, ready for the timeline and search.
+    public func loadHistory() async throws -> History {
+        History(versions: try readHistory())
     }
 
-    public func loadState() throws -> SyncState? {
+    /// Saves `version`, and returns the history with it.
+    public func saveVersion(_ version: Version) async throws -> History {
+        History(versions: try appendHistory([version]))
+    }
+
+    // MARK: Sync state
+
+    /// Where sync stands; nil when no repository is connected.
+    public func readState() throws -> SyncState? {
         do {
             return try Self.decoder.decode(SyncState.self, from: Data(contentsOf: stateURL))
         } catch CocoaError.fileReadNoSuchFile {
@@ -104,13 +89,16 @@ public struct NoteFolder: Sendable {
         }
     }
 
-    public func writeState(_ state: SyncState?) throws {
-        guard let state else {
-            do { try FileManager.default.removeItem(at: stateURL) }
-            catch CocoaError.fileNoSuchFile { return }
-            return
-        }
+    public func writeState(_ state: SyncState) throws {
         try Self.encoder.encode(state).write(to: stateURL, options: .atomic)
+    }
+
+    public func removeState() throws {
+        do {
+            try FileManager.default.removeItem(at: stateURL)
+        } catch CocoaError.fileNoSuchFile {
+            // Already gone.
+        }
     }
 
     private static let encoder: JSONEncoder = {
@@ -124,4 +112,30 @@ public struct NoteFolder: Sendable {
         decoder.dateDecodingStrategy = .iso8601
         return decoder
     }()
+}
+
+extension NoteFolder {
+    /// The first note: how Rhei works, in the same short lines it is for.
+    public static let welcome = """
+    No one steps in the same river twice. This note is the river.
+
+    Writing
+    - One line at a time. New things go at the bottom.
+    - Done with something? Delete the line.
+
+    Timeline
+    - Point at the right edge to see the days.
+    - Click a day to read the note as it was. Esc comes back.
+    - Nothing you delete is lost: every day is kept.
+
+    Search
+    - ⌘F searches everything you ever wrote, even lines deleted long ago.
+
+    Sync
+    - ⌘, connects a private GitHub repository.
+    - The note is sent at launch, on quit, on ⌘S and every few hours.
+
+    Delete all of this, and begin.
+
+    """
 }

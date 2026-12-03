@@ -1,7 +1,7 @@
 #if os(macOS)
 import Foundation
 
-public struct GitError: Error, LocalizedError, Sendable {
+public struct GitError: LocalizedError, Sendable {
     public let command: String
     public let output: String
     public var errorDescription: String? {
@@ -13,7 +13,8 @@ public struct GitError: Error, LocalizedError, Sendable {
 /// git repository, a commit for every version. The app now only reads those
 /// commits as history and sends them to an empty GitHub repository.
 ///
-/// Every method blocks while git runs; call them off the main thread.
+/// Git runs as a child process. The methods are async so that waiting for it
+/// never blocks the caller's actor.
 public struct GitRepository: Sendable {
     public let root: URL
     private let fileName = "note.txt"
@@ -25,8 +26,8 @@ public struct GitRepository: Sendable {
     /// Sends the whole history to an empty GitHub repository in one go, signed
     /// in with an API token (kept out of the command line and the config).
     /// The commits arrive unchanged, so the timeline on every device matches.
-    @discardableResult
-    public func pushHistory(toGitHub repository: String, branch: String, token: String) throws -> String {
+    /// Returns the commit that was sent.
+    public func pushHistory(toGitHub repository: String, branch: String, token: String) async throws -> String {
         let head = String(decoding: try run(["rev-parse", "--verify", "HEAD"]), as: UTF8.self)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let credentials = Data("x-access-token:\(token)".utf8).base64EncodedString()
@@ -42,7 +43,7 @@ public struct GitRepository: Sendable {
     }
 
     /// Every committed version of the note, oldest first.
-    public func versions() throws -> [Version] {
+    public func versions() async throws -> [Version] {
         let log = String(decoding: try run(["log", "--reverse", "--format=%H %ct", "--", fileName]), as: UTF8.self)
         let commits: [(hash: String, date: Date)] = log.split(separator: "\n").compactMap { line in
             let fields = line.split(separator: " ")
@@ -65,7 +66,8 @@ public struct GitRepository: Sendable {
             // "<sha> blob <size>", or "<name> missing" when the file did not exist.
             guard header.count == 3, let size = Int(String(decoding: header[2], as: UTF8.self)) else { continue }
             let end = data.index(cursor, offsetBy: size)
-            versions.append(Version(id: commit.hash, date: commit.date, text: String(decoding: data[cursor..<end], as: UTF8.self)))
+            let text = String(decoding: data[cursor..<end], as: UTF8.self)
+            versions.append(Version(id: commit.hash, date: commit.date, text: text))
             cursor = data.index(after: end)
         }
         return versions
@@ -73,6 +75,20 @@ public struct GitRepository: Sendable {
 
     private func run(_ arguments: [String], input: Data? = nil) throws -> Data {
         try Git.run(["-C", root.path] + arguments, input: input)
+    }
+}
+
+extension NoteFolder {
+    /// The folder as a git repository, when an earlier Rhei kept it as one.
+    public var gitRepository: GitRepository? {
+        let isRepository = FileManager.default.fileExists(atPath: root.appending(path: ".git").path)
+        return isRepository ? GitRepository(root: root) : nil
+    }
+
+    /// Once, for a folder an earlier Rhei kept in git: its commits become the history.
+    public func importGitHistory() async throws {
+        guard !hasHistory, let git = gitRepository else { return }
+        try writeHistory(await git.versions())
     }
 }
 
@@ -120,7 +136,10 @@ enum Git {
         guard process.terminationStatus == 0 else {
             let message = (try? String(contentsOf: errorURL, encoding: .utf8)) ?? ""
             let command = arguments.first == "-C" ? Array(arguments.dropFirst(2)) : arguments
-            throw GitError(command: command.filter { !$0.isEmpty }.joined(separator: " "), output: message.trimmingCharacters(in: .whitespacesAndNewlines))
+            throw GitError(
+                command: command.filter { !$0.isEmpty }.joined(separator: " "),
+                output: message.trimmingCharacters(in: .whitespacesAndNewlines)
+            )
         }
         return data
     }

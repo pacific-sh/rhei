@@ -13,51 +13,62 @@ import AppKit
 /// seconds, 1.5 by default.
 @MainActor
 enum Debug {
-    /// `RHEI_APPEARANCE=dark` or `light`: overrides the system appearance.
+    private nonisolated static var environment: [String: String] { ProcessInfo.processInfo.environment }
+
+    /// `RHEI_DIR`: a throwaway notes folder instead of `~/Rhei`. Runs on one
+    /// never touch the keychain.
+    nonisolated static var folder: URL? {
+        environment["RHEI_DIR"].map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
+    }
+
+    /// `RHEI_APPEARANCE=dark` or `light`: overrides the appearance chosen in Settings.
     static func applyAppearance() {
-        guard let value = ProcessInfo.processInfo.environment["RHEI_APPEARANCE"],
-              value == Appearance.dark || value == Appearance.light else { return }
-        Appearance.apply(value)
+        environment["RHEI_APPEARANCE"].flatMap(Appearance.init(rawValue:))?.apply()
     }
 
     static func applyIfRequested(to model: AppModel) {
-        let environment = ProcessInfo.processInfo.environment
         for state in (environment["RHEI_STATE"] ?? "").split(separator: ";") {
             apply(String(state), to: model)
         }
         guard let path = environment["RHEI_SNAPSHOT"] else { return }
         let delay = Double(environment["RHEI_SNAPSHOT_DELAY"] ?? "") ?? 1.5
+        let exits = environment["RHEI_SNAPSHOT_EXIT"] == "1"
         Task {
             try? await Task.sleep(for: .seconds(delay))
             snapshot(to: URL(fileURLWithPath: path))
-            if environment["RHEI_SNAPSHOT_EXIT"] == "1" { exit(0) }
+            if exits { exit(0) }
         }
     }
 
     private static func apply(_ state: String, to model: AppModel) {
         let parts = state.split(separator: ":", maxSplits: 1).map(String.init)
         let argument = parts.count > 1 ? parts[1] : ""
-        let days = model.history.days.count
         switch parts.first {
         case "back":
-            model.show(day: max(0, days - 1 - (Int(argument) ?? 1)))
+            let days = model.history.days
+            let index = max(0, days.count - 1 - (Int(argument) ?? 1))
+            if days.indices.contains(index) { model.show(days[index].last) }
         case "search":
             model.openSearch()
             model.setQuery(argument)
         case "open":
             model.setQuery(argument)
             if let hit = model.hits.first(where: { !$0.isCurrent }) { model.open(hit) }
+        case "type":
+            model.edited(model.text + argument.replacingOccurrences(of: "\\n", with: "\n"))
+        case "settings":
+            // Only a view or the menu can open Settings: press ⌘, in the app menu.
+            if let menu = NSApp.mainMenu?.items.first?.submenu,
+               let item = menu.items.firstIndex(where: { $0.keyEquivalent == "," }) {
+                menu.performActionForItem(at: item)
+            }
+        case "connected":
+            model.debugPretendConnected()
         case "quitafter":
             // From a run loop timer, like a real ⌘Q, not from inside a task.
             Timer.scheduledTimer(withTimeInterval: Double(argument) ?? 1, repeats: false) { _ in
                 MainActor.assumeIsolated { NSApp.terminate(nil) }
             }
-        case "settings":
-            model.debugOpenSettings = true
-        case "connected":
-            model.debugPretendConnected()
-        case "type":
-            model.edited(model.text + argument.replacingOccurrences(of: "\\n", with: "\n"))
         default:
             break
         }

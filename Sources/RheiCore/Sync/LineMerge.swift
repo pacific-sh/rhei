@@ -31,10 +31,10 @@ public enum LineMerge {
             }
 
             let group = changes[first..<next]
-            let a = applying(group.filter(\.local).map(\.edit), to: lines, in: range)
-            let b = applying(group.filter { !$0.local }.map(\.edit), to: lines, in: range)
+            let localLines = applying(group.filter(\.local).map(\.edit), to: lines, in: range)
+            let remoteLines = applying(group.filter { !$0.local }.map(\.edit), to: lines, in: range)
             result += lines[cursor..<range.lowerBound]
-            result += combine(a, b)
+            result += combine(localLines, remoteLines)
             cursor = range.upperBound
         }
         result += lines[cursor...]

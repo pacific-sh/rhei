@@ -1,18 +1,34 @@
-import AppKit
 import SwiftUI
 
 @main
 struct RheiApp: App {
-    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @State private var model = AppModel()
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
+    @AppStorage(Preferences.syncHours) private var syncHours = Preferences.defaultSyncHours
+
+    /// While Rhei is in front, how often it looks for changes from other
+    /// devices. Looking costs nothing when there are none, and pulling never
+    /// commits.
+    private static let pullInterval: Duration = .seconds(10 * 60)
+
+    private var model: AppModel { delegate.model }
 
     var body: some Scene {
         Window("Rhei", id: "main") {
             ContentView(model: model)
                 .background(WindowStyle())
+                // Versions are saved and pushed at launch, on quit, on ⌘S, and
+                // every few hours while the window is open. Typing only writes
+                // the file, so nothing is lost in between.
+                .task(id: syncHours) {
+                    let hours = syncHours > 0 ? syncHours : Preferences.defaultSyncHours
+                    await every(.seconds(hours * 3600)) {
+                        if model.isLoaded { _ = await model.saveNow().result }
+                    }
+                }
                 .task {
-                    appDelegate.model = model
-                    await model.start()
+                    await every(Self.pullInterval) {
+                        if NSApp.isActive { await model.pull() }
+                    }
                 }
         }
         .windowStyle(.hiddenTitleBar)
@@ -35,67 +51,11 @@ struct RheiApp: App {
     }
 }
 
+/// Runs `action` every `interval`, until the task it is in is cancelled.
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
-    weak var model: AppModel?
-
-    func applicationDidFinishLaunching(_ notification: Notification) {
-        // Needed when run straight from `swift run`, without an app bundle.
-        NSApp.setActivationPolicy(.regular)
-        NSApp.activate()
-        Appearance.apply(UserDefaults.standard.string(forKey: Appearance.key) ?? Appearance.system)
-        #if DEBUG
-        Debug.applyAppearance()
-        #endif
-    }
-
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        true
-    }
-
-    private var quitting = false
-
-    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let model, model.isLoaded else { return .terminateNow }
-        guard !quitting else { return .terminateLater }
-        guard model.persistDraft() else { return .terminateCancel }
-
-        quitting = true
-        var replied = false
-        func reply() {
-            guard !replied else { return }
-            replied = true
-            quitting = false
-            sender.reply(toApplicationShouldTerminate: model.persistDraft())
-        }
-
-        let save = model.saveNow()
-        let deadline = Task {
-            try await Task.sleep(for: .seconds(10))
-            reply()
-        }
-        Task {
-            _ = await save.result
-            deadline.cancel()
-            reply()
-        }
-        return .terminateLater
-    }
-}
-
-/// Follow the system, or keep Rhei light or dark.
-@MainActor
-enum Appearance {
-    static let key = "appearance"
-    static let system = "system"
-    static let light = "light"
-    static let dark = "dark"
-
-    static func apply(_ value: String) {
-        switch value {
-        case dark: NSApp.appearance = NSAppearance(named: .darkAqua)
-        case light: NSApp.appearance = NSAppearance(named: .aqua)
-        default: NSApp.appearance = nil
-        }
+private func every(_ interval: Duration, _ action: () async -> Void) async {
+    while true {
+        do { try await Task.sleep(for: interval) } catch { return }
+        await action()
     }
 }

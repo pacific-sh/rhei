@@ -33,7 +33,8 @@ private final class WindowStyleView: NSView {
     private func watchTitlebar() {
         guard let bar = window?.standardWindowButton(.closeButton)?.superview else { return }
         titlebar = bar
-        bar.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+        let options: NSTrackingArea.Options = [.mouseEnteredAndExited, .activeAlways, .inVisibleRect]
+        bar.addTrackingArea(NSTrackingArea(rect: .zero, options: options, owner: self))
         showButtons(false, animated: false)
     }
 
@@ -41,7 +42,8 @@ private final class WindowStyleView: NSView {
     override func mouseExited(with event: NSEvent) { showButtons(false, animated: true) }
 
     private func showButtons(_ show: Bool, animated: Bool) {
-        let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap { window?.standardWindowButton($0) }
+        let types: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
+        let buttons = types.compactMap { window?.standardWindowButton($0) }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = animated ? 0.15 : 0
             for button in buttons { button.animator().alphaValue = show ? 1 : 0 }

@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 /// The look, after Hundred Rabbits' Left: a small monospaced font, muted
 /// greys, an 80-character column.
@@ -52,4 +53,27 @@ enum Style {
 
 private extension NSAppearance {
     var isDark: Bool { bestMatch(from: [.aqua, .darkAqua]) == .darkAqua }
+}
+
+// MARK: - The same palette in SwiftUI
+
+@MainActor
+extension Color {
+    static let page = Color(nsColor: Style.background)
+    static let ink = Color(nsColor: Style.text)
+    static let panel = Color(nsColor: Style.panel)
+}
+
+extension View {
+    /// The panel colour with a hairline border, for what floats above the page.
+    func floating(in shape: some InsettableShape, shadow: Bool = false) -> some View {
+        background {
+            if shadow {
+                shape.fill(Color.panel).shadow(color: .black.opacity(0.15), radius: 20, y: 8)
+            } else {
+                shape.fill(Color.panel)
+            }
+        }
+        .overlay(shape.strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5))
+    }
 }

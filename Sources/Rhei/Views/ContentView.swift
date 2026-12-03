@@ -2,7 +2,6 @@ import SwiftUI
 
 struct ContentView: View {
     let model: AppModel
-    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -10,19 +9,14 @@ struct ContentView: View {
             NoteEditor(
                 text: model.text,
                 command: model.editorCommand,
-                isActive: model.isLoaded && !model.isChangingRepository && model.viewing == nil,
+                isEditable: model.isEditable,
                 onChange: model.edited
             )
-            .opacity(model.viewing == nil ? 1 : 0)
-            .allowsHitTesting(model.viewing == nil)
+            .opacity(model.past == nil ? 1 : 0)
+            .allowsHitTesting(model.past == nil)
 
-            if let version = model.viewing, model.history.versions.indices.contains(version) {
-                NoteEditor(
-                    text: model.history.versions[version].text,
-                    command: model.pastCommand,
-                    isActive: false,
-                    onChange: { _ in }
-                )
+            if let past = model.past {
+                NoteEditor(text: past.text, command: model.pastCommand)
             }
         }
         // Over the right edge rather than beside the text, so the text and
@@ -35,13 +29,13 @@ struct ContentView: View {
         .overlay(alignment: .top) { EdgeFade(edge: .top) }
         .overlay(alignment: .bottom) { EdgeFade(edge: .bottom) }
         .overlay(alignment: .bottom) {
-            if model.viewing != nil {
-                BackToNow { model.show(version: nil) }
+            if model.past != nil {
+                BackToNow { model.show(nil) }
                     .padding(16)
             }
         }
         .overlay(alignment: .bottomLeading) {
-            if case .failed(let message) = model.status {
+            if let message = model.errorMessage {
                 Text(message)
                     .font(.system(size: 12))
                     .foregroundStyle(.red)
@@ -61,12 +55,9 @@ struct ContentView: View {
                 }
             }
         }
-        .background(Color(nsColor: Style.background))
+        .background(Color.page)
         .ignoresSafeArea()
         .frame(minWidth: 420, minHeight: 320)
-        #if DEBUG
-        .onChange(of: model.debugOpenSettings) { if model.debugOpenSettings { openSettings() } }
-        #endif
     }
 }
 
@@ -76,9 +67,8 @@ private struct EdgeFade: View {
     let edge: VerticalEdge
 
     var body: some View {
-        let background = Color(nsColor: Style.background)
         LinearGradient(
-            colors: [background, background.opacity(0)],
+            colors: [.page, .page.opacity(0)],
             startPoint: edge == .top ? .top : .bottom,
             endPoint: edge == .top ? .bottom : .top
         )
@@ -90,19 +80,18 @@ private struct EdgeFade: View {
 /// On a past day, a way back to the note as it is now (Esc does the same).
 private struct BackToNow: View {
     let action: () -> Void
-    @State private var hovering = false
+    @State private var isHovered = false
 
     var body: some View {
         Button(action: action) {
             Text("Back to now")
                 .font(.system(size: 13))
-                .foregroundStyle(Color(nsColor: hovering ? Style.text : .secondaryLabelColor))
+                .foregroundStyle(isHovered ? Color.ink : Color(nsColor: .secondaryLabelColor))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .background(Capsule().fill(Color(nsColor: Style.panel)))
-                .overlay(Capsule().strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5))
+                .floating(in: Capsule())
         }
         .buttonStyle(.plain)
-        .onHover { hovering = $0 }
+        .onHover { isHovered = $0 }
     }
 }

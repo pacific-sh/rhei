@@ -6,44 +6,56 @@ import RheiCore
 /// One pause between checking the remote and receiving its reply, so the test
 /// can type, save or switch repositories at that exact point.
 private actor PausedRemote: NoteRemote {
+    /// Finishes when the first request has arrived.
     let requested = AsyncStream<Void>.makeStream()
+    /// Finish it to let the first request through.
     let resume = AsyncStream<Void>.makeStream()
-    var firstRequest = true
-    let incoming: String
-    var uploaded: String?
-    var rejectWrites = false
+    private var isFirstRequest = true
+    private let incoming: String
+    private(set) var uploaded: String?
+    private var rejectsWrites = false
 
-    init(incoming: String = "base\nphone") { self.incoming = incoming }
+    init(incoming: String = "base\nphone") {
+        self.incoming = incoming
+    }
+
+    func refuseWrites() { rejectsWrites = true }
 
     func head(ifNoneMatch etag: String?) async -> RemoteHead {
-        if firstRequest {
-            firstRequest = false
+        if isFirstRequest {
+            isFirstRequest = false
             requested.continuation.finish()
             for await _ in resume.stream {}
         }
         return etag == "next" ? .unchanged : .at(commit: "next", etag: "next")
     }
 
-    func file(at commit: String) -> RemoteFile? { RemoteFile(text: incoming, blob: "blob") }
+    func file(at commit: String) -> RemoteFile? {
+        RemoteFile(text: incoming, blob: "blob")
+    }
 
     func commits(after commit: String?) -> [RemoteCommit] {
         [RemoteCommit(sha: "next", date: Date(timeIntervalSince1970: 0))]
     }
 
     func put(_ text: String, replacing blob: String?, date: Date) throws -> PushedCommit {
-        if rejectWrites { throw URLError(.notConnectedToInternet) }
+        if rejectsWrites { throw URLError(.notConnectedToInternet) }
         uploaded = text
         return PushedCommit(commit: "uploaded", blob: "upload", date: date)
     }
-
-    func refuseWrites() { rejectWrites = true }
 }
 
+/// A suite is a class so that its folder is removed when a test ends.
 @MainActor
-struct AppModelTests {
+final class AppModelTests {
     private let folder = NoteFolder(root: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
 
-    private func open(_ remote: PausedRemote) async throws -> AppModel {
+    deinit {
+        try? FileManager.default.removeItem(at: folder.root)
+    }
+
+    /// A model with the note "base", saved once and connected to `remote`.
+    private func model(connectedTo remote: PausedRemote) async throws -> AppModel {
         try folder.prepare()
         try folder.writeNote("base")
         try folder.writeHistory([Version(id: "old", date: .now, text: "base")])
@@ -51,81 +63,90 @@ struct AppModelTests {
         state.baseCommit = "old"
         state.baseText = "base"
         try folder.writeState(state)
+
         let model = AppModel(folder: folder)
         try await model.loadNote()
         model.restoreConnection(remote, state: state)
         return model
     }
 
-    @Test func saveDuringPullIncludesTypingAndKeepsSelection() async throws {
-        defer { try? FileManager.default.removeItem(at: folder.root) }
+    @Test("a save during a pull sends what was typed meanwhile, and stays on the past day")
+    func saveDuringPull() async throws {
         let remote = PausedRemote()
-        let model = try await open(remote)
+        let model = try await model(connectedTo: remote)
         let pull = Task { await model.pull() }
         for await _ in remote.requested.stream {}
+
         model.edited("base\nmac")
-        model.show(version: 0)
+        model.show(model.history.versions[0])
         let first = model.saveNow()
         let second = model.saveNow()
         #expect(first == second)
         remote.resume.continuation.finish()
         await pull.value
         try await second.value
+
         let sent = await remote.uploaded
         #expect(sent == "base\nmac\nphone")
         #expect(try folder.readNote() == sent)
-        #expect(try folder.loadState()?.baseText == sent)
-        let selected = try #require(model.viewing)
-        #expect(model.history.versions[selected].id == "old")
+        #expect(try folder.readState()?.baseText == sent)
+        #expect(model.past?.id == "old")
     }
 
-    @Test func failedOutgoingSaveAbortsSwitch() async throws {
-        defer { try? FileManager.default.removeItem(at: folder.root) }
+    @Test("a repository switch stops when the outgoing note can't be sent")
+    func failedOutgoingSaveStopsSwitch() async throws {
         let remote = PausedRemote(incoming: "base")
         remote.resume.continuation.finish()
         await remote.refuseWrites()
-        let model = try await open(remote)
+        let model = try await model(connectedTo: remote)
         model.edited("unsent")
+
         await #expect(throws: URLError.self) {
             try await model.changeRepository {
                 Issue.record("The destination was opened after the outgoing write failed")
                 throw CancellationError()
             }
         }
-        #expect(model.remote == "old/notes")
+        #expect(model.repository == "old/notes")
         #expect(model.text == "unsent")
         #expect(try folder.readNote() == "unsent")
         #expect(!model.isChangingRepository)
     }
 
-    @Test func signingOutWaitsForTheActivePull() async throws {
-        defer { try? FileManager.default.removeItem(at: folder.root) }
+    @Test("signing out waits for the pull that is under way")
+    func signOutWaitsForPull() async throws {
         let remote = PausedRemote()
-        let model = try await open(remote)
+        let model = try await model(connectedTo: remote)
         let pull = Task { await model.pull() }
         for await _ in remote.requested.stream {}
-        let logout = Task { try await model.logOut() }
+
+        let logOut = Task { try await model.logOut() }
         remote.resume.continuation.finish()
-        try await logout.value
+        try await logOut.value
         await pull.value
-        #expect(model.remote == nil)
-        #expect(try folder.loadState() == nil)
+
+        #expect(model.repository == nil)
+        #expect(try folder.readState() == nil)
         #expect(model.text == "base\nphone")
     }
 
-    @Test func failedLocalHistoryWriteCanBeRetried() async throws {
-        defer { try? FileManager.default.removeItem(at: folder.root) }
+    @Test("a version that could not be written is saved by the next save")
+    func failedHistoryWriteIsRetried() async throws {
         let model = AppModel(folder: folder)
         try await model.loadNote()
         model.edited("draft")
-        let path = folder.root.appending(path: ".rhei/history.json")
-        try FileManager.default.createDirectory(at: path, withIntermediateDirectories: false)
+
+        // A folder where the history file should be makes the write fail.
+        let history = folder.root.appending(path: ".rhei/history.json")
+        try FileManager.default.createDirectory(at: history, withIntermediateDirectories: false)
         await #expect(throws: (any Error).self) { try await model.saveNow().value }
         #expect(model.history.versions.isEmpty)
-        guard case .failed = model.status else { Issue.record("Expected save error"); return }
-        try FileManager.default.removeItem(at: path)
+        #expect(model.errorMessage != nil)
+
+        try FileManager.default.removeItem(at: history)
         try await model.saveNow().value
         #expect(try folder.readHistory().map(\.text) == ["draft"])
         #expect(model.history.versions.map(\.text) == ["draft"])
+        #expect(model.errorMessage == nil)
     }
 }

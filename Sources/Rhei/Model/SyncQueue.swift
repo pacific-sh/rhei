@@ -1,26 +1,31 @@
 import Observation
 
-/// Save, pull, switch and sign-out share a queue. Only adjacent saves that
-/// haven't started yet can share a result: typing may continue during a save.
+/// Save, pull, switching repositories and signing out run one at a time, in
+/// the order they were asked for.
 @MainActor @Observable
 final class SyncQueue {
     private var tail: Task<Void, any Error>?
     @ObservationIgnored private var sequence = 0
-    @ObservationIgnored private var savePending = false
+    /// The last operation is a save that has not started.
+    @ObservationIgnored private var isSavePending = false
 
     var isBusy: Bool { tail != nil }
 
+    /// A save asked for while another is still waiting its turn becomes that
+    /// one. A save that has started cannot be shared: typing may continue
+    /// while it runs.
     @discardableResult
     func submit(save: Bool = false, _ work: @escaping @MainActor () async throws -> Void) -> Task<Void, any Error> {
-        if save, savePending, let tail { return tail }
+        if save, isSavePending, let tail { return tail }
         let previous = tail
         sequence += 1
         let ticket = sequence
-        savePending = save
+        isSavePending = save
 
         let next = Task {
             _ = await previous?.result
-            if ticket == sequence { savePending = false }
+            // Nothing was submitted after this one: it is still the last.
+            if ticket == sequence { isSavePending = false }
             defer { if ticket == sequence { tail = nil } }
             try await work()
         }
