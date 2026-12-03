@@ -52,6 +52,18 @@ final class ColumnTextView: NSTextView {
         super.setFrameSize(newSize)
     }
 
+    override func scrollRangeToVisible(_ range: NSRange) {
+        super.scrollRangeToVisible(range)
+
+        guard let layoutManager, let textContainer else { return }
+
+        let glyphs = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+        let lines = layoutManager.boundingRect(forGlyphRange: glyphs, in: textContainer)
+            .offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y)
+
+        scrollToVisible(lines.insetBy(dx: 0, dy: -Style.topMargin))
+    }
+
     override func updateInsertionPointStateAndRestartTimer(_ restartFlag: Bool) {
         super.updateInsertionPointStateAndRestartTimer(restartFlag)
 
