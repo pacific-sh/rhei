@@ -48,7 +48,8 @@ public struct GitHubNote: NoteRemote {
         case 304: return .unchanged
         case 404, 409: return .empty // no branch yet, or no commits at all
         default:
-            let ref = try api.decode(BranchReference.self, from: data)
+            struct Ref: Decodable { struct Object: Decodable { let sha: String }; let object: Object }
+            let ref = try api.decode(Ref.self, from: data)
             return .at(commit: ref.object.sha, etag: response.value(forHTTPHeaderField: "ETag"))
         }
     }
@@ -71,13 +72,18 @@ public struct GitHubNote: NoteRemote {
     }
 
     public func commits(after commit: String?) async throws -> [RemoteCommit] {
+        struct Item: Decodable {
+            struct Commit: Decodable { struct Person: Decodable { let date: Date }; let committer: Person }
+            let sha: String
+            let commit: Commit
+        }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         var found: [RemoteCommit] = []
         for page in 1... {
             let query = ["sha": branch, "path": path, "per_page": "100", "page": String(page)]
             let (data, _) = try await api.send("GET", "/repos/\(repository)/commits", query: query)
-            let items = try decoder.decode([CommitEntry].self, from: data)
+            let items = try decoder.decode([Item].self, from: data)
             for item in items {
                 if item.sha == commit { return found.reversed() }
                 found.append(RemoteCommit(sha: item.sha, date: item.commit.committer.date))
@@ -104,46 +110,23 @@ public struct GitHubNote: NoteRemote {
         } catch let rejection as GitHubError where rejection.status == 409 || rejection.status == 422 {
             // GitHub also uses these codes for permanent failures. Retry only
             // when the file on this branch actually differs from the one read.
-            if try await fileChanged(since: blob) { throw RemoteMoved() }
+            let current: Content?
+            do {
+                current = try await content(at: branch)
+            } catch {
+                try Task.checkCancellation()
+                throw rejection
+            }
+            if current?.sha != blob { throw RemoteMoved() }
             throw rejection
         }
-
-        let result = try api.decode(FileUpdate.self, from: data)
+        struct Result: Decodable {
+            struct Content: Decodable { let sha: String }
+            struct Commit: Decodable { let sha: String }
+            let content: Content
+            let commit: Commit
+        }
+        let result = try api.decode(Result.self, from: data)
         return PushedCommit(commit: result.commit.sha, blob: result.content.sha, date: date)
-    }
-
-    private func fileChanged(since blob: String?) async throws -> Bool {
-        do {
-            return try await content(at: branch)?.sha != blob
-        } catch {
-            try Task.checkCancellation()
-            return false
-        }
-    }
-
-    private struct GitObject: Decodable {
-        let sha: String
-    }
-
-    private struct BranchReference: Decodable {
-        let object: GitObject
-    }
-
-    private struct FileUpdate: Decodable {
-        let content: GitObject
-        let commit: GitObject
-    }
-
-    private struct CommitEntry: Decodable {
-        let sha: String
-        let commit: Commit
-
-        struct Commit: Decodable {
-            let committer: Committer
-        }
-
-        struct Committer: Decodable {
-            let date: Date
-        }
     }
 }

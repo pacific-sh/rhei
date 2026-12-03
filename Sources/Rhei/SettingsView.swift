@@ -1,26 +1,56 @@
 import SwiftUI
 import RheiCore
 
+/// ⌘, : GitHub account, repository and sync status; how often to sync;
+/// appearance.
 struct SettingsView: View {
     let model: AppModel
-    let intervalChanged: (Int) -> Void
-
-    @AppStorage(AppDelegate.intervalKey) private var hours = AppDelegate.defaultInterval
+    @AppStorage(AppModel.intervalKey) private var hours = AppModel.defaultInterval
     @AppStorage(Appearance.key) private var appearance = Appearance.system
-    @State private var handlingAccount = false
 
-    private enum RepositoryChoice: Hashable {
-        case none
-        case repository(String)
-        case create
-    }
+    @State private var handlingAccount = false
+    private static let newRepository = "\u{0}new"
 
     var body: some View {
         Form {
+            // GitHub and sync are one thing: a repository, how often, and where it stands.
             Section("Sync") {
-                accountRow
-                if model.github.login != nil { repositoryPicker }
-                if model.github.login != nil, model.remote != nil { syncControls }
+                if let account = model.github.login {
+                    LabeledContent("GitHub") {
+                        HStack(spacing: 10) {
+                            Text(account)
+                            Button("Log Out") { perform("Couldn’t log out") { try await model.logOut() } }
+                        }
+                    }
+                    Picker("Repository", selection: repository) {
+                        if model.remote == nil {
+                            Text("Choose…").tag(String?.none)
+                        }
+                        if let remote = model.remote, !model.github.repositories.contains(where: { $0.fullName == remote }) {
+                            Text(remote).tag(Optional(remote))
+                        }
+                        ForEach(model.github.repositories) { repository in
+                            Text(repository.fullName).tag(Optional(repository.fullName))
+                        }
+                        Divider()
+                        Text("New Repository…").tag(Optional(Self.newRepository))
+                    }
+                    if model.remote != nil {
+                        Picker("Every", selection: $hours) {
+                            ForEach([1, 3, 6, 12, 24], id: \.self) { Text($0 == 1 ? "hour" : "\($0) hours").tag($0) }
+                        }
+                        LabeledContent {
+                            Button("Sync Now") { model.saveNow() }
+                                .disabled(model.isSyncing)
+                        } label: {
+                            SyncStatus(model: model)
+                        }
+                    }
+                } else {
+                    LabeledContent("GitHub") {
+                        Button("Log In…", action: logIn)
+                    }
+                }
             }
             .disabled(handlingAccount || !model.isLoaded)
             Section("Appearance") {
@@ -37,75 +67,24 @@ struct SettingsView: View {
         .frame(width: 460)
         .fixedSize(horizontal: false, vertical: true)
         .task(id: model.github.login) {
-            do {
-                try await model.github.loadRepositories()
-            } catch {
-                if !Task.isCancelled { report("Couldn’t load repositories", error) }
-            }
+            do { try await model.github.loadRepositories() }
+            catch { if !Task.isCancelled { report("Couldn’t load repositories", error) } }
         }
-        .onChange(of: hours) { intervalChanged(hours) }
+        .onChange(of: hours) { model.restartInterval() }
         .onChange(of: appearance) { Appearance.apply(appearance) }
     }
 
-    private var accountRow: some View {
-        LabeledContent("GitHub") {
-            if let login = model.github.login {
-                HStack(spacing: 10) {
-                    Text(login)
-                    Button("Log Out") {
-                        perform("Couldn’t log out", model.logOut)
-                    }
+    private var repository: Binding<String?> {
+        Binding(
+            get: { model.remote },
+            set: { name in
+                if name == Self.newRepository {
+                    createRepository()
+                } else if let chosen = model.github.repositories.first(where: { $0.fullName == name }) {
+                    choose(chosen)
                 }
-            } else {
-                Button("Log In…", action: logIn)
             }
-        }
-    }
-
-    private var repositoryPicker: some View {
-        let selection = Binding<RepositoryChoice>(
-            get: { model.remote.map { .repository($0) } ?? .none },
-            set: { choice in select(choice) }
         )
-        return Picker("Repository", selection: selection) {
-            if let current = model.remote {
-                if !model.github.repositories.contains(where: { $0.fullName == current }) {
-                    Text(current).tag(RepositoryChoice.repository(current))
-                }
-            } else {
-                Text("Choose…").tag(RepositoryChoice.none)
-            }
-            ForEach(model.github.repositories) { repository in
-                Text(repository.fullName).tag(RepositoryChoice.repository(repository.fullName))
-            }
-            Divider()
-            Text("New Repository…").tag(RepositoryChoice.create)
-        }
-    }
-
-    private func select(_ choice: RepositoryChoice) {
-        switch choice {
-        case .none: break
-        case .create: createRepository()
-        case .repository(let name):
-            if let repository = model.github.repositories.first(where: { $0.fullName == name }) {
-                choose(repository)
-            }
-        }
-    }
-
-    @ViewBuilder private var syncControls: some View {
-        Picker("Every", selection: $hours) {
-            ForEach([1, 3, 6, 12, 24], id: \.self) { hours in
-                Text(hours == 1 ? "hour" : "\(hours) hours").tag(hours)
-            }
-        }
-        LabeledContent {
-            Button("Sync Now") { model.saveNow() }
-                .disabled(model.isSyncing)
-        } label: {
-            SyncStatus(model: model)
-        }
     }
 
     private func logIn() {
@@ -113,8 +92,7 @@ struct SettingsView: View {
             let code = try await DeviceLogin.start()
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(code.userCode, forType: .string)
-            let instructions = "Enter this code on GitHub (it’s copied):\n\n\(code.userCode)"
-            guard confirm("Log in with GitHub", detail: instructions, action: "Open GitHub") else { return }
+            guard confirm("Log in with GitHub", detail: "Enter this code on GitHub (it’s copied):\n\n\(code.userCode)", action: "Open GitHub") else { return }
             NSWorkspace.shared.open(code.verificationURL)
             try await model.github.signIn(with: code)
             NSApp.activate()
@@ -177,7 +155,7 @@ private struct SyncStatus: View {
             Group {
                 if model.isSyncing {
                     Text("Syncing…")
-                } else if let message = model.errorMessage {
+                } else if case .failed(let message) = model.status {
                     Text(message).foregroundStyle(.red)
                 } else if let date = model.lastSynced {
                     Text("Synced \(date.formatted(.relative(presentation: .named)))")

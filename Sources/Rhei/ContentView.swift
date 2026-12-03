@@ -5,21 +5,20 @@ struct ContentView: View {
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
-        let showingCurrentNote = model.viewedVersion == nil
         ZStack(alignment: .top) {
             // Always alive, so undo and scroll survive a look at the past.
             NoteEditor(
                 text: model.text,
                 command: model.editorCommand,
-                isActive: model.isLoaded && !model.isChangingRepository && showingCurrentNote,
+                isActive: model.isLoaded && !model.isChangingRepository && model.viewing == nil,
                 onChange: model.edited
             )
-            .opacity(showingCurrentNote ? 1 : 0)
-            .allowsHitTesting(showingCurrentNote)
+            .opacity(model.viewing == nil ? 1 : 0)
+            .allowsHitTesting(model.viewing == nil)
 
-            if let version = model.viewedVersion {
+            if let version = model.viewing, model.history.versions.indices.contains(version) {
                 NoteEditor(
-                    text: version.text,
+                    text: model.history.versions[version].text,
                     command: model.pastCommand,
                     isActive: false,
                     onChange: { _ in }
@@ -36,13 +35,13 @@ struct ContentView: View {
         .overlay(alignment: .top) { EdgeFade(edge: .top) }
         .overlay(alignment: .bottom) { EdgeFade(edge: .bottom) }
         .overlay(alignment: .bottom) {
-            if !showingCurrentNote {
+            if model.viewing != nil {
                 BackToNow { model.show(version: nil) }
                     .padding(16)
             }
         }
         .overlay(alignment: .bottomLeading) {
-            if let message = model.errorMessage {
+            if case .failed(let message) = model.status {
                 Text(message)
                     .font(.system(size: 12))
                     .foregroundStyle(.red)

@@ -75,8 +75,8 @@ struct AppModelTests {
         #expect(sent == "base\nmac\nphone")
         #expect(try folder.readNote() == sent)
         #expect(try folder.loadState()?.baseText == sent)
-        #expect(model.viewedVersion?.id == "old")
-        #expect(model.viewingDay == model.history.day(ofVersion: 1))
+        let selected = try #require(model.viewing)
+        #expect(model.history.versions[selected].id == "old")
     }
 
     @Test func failedOutgoingSaveAbortsSwitch() async throws {
@@ -122,7 +122,7 @@ struct AppModelTests {
         try FileManager.default.createDirectory(at: path, withIntermediateDirectories: false)
         await #expect(throws: (any Error).self) { try await model.saveNow().value }
         #expect(model.history.versions.isEmpty)
-        #expect(model.errorMessage != nil)
+        guard case .failed = model.status else { Issue.record("Expected save error"); return }
         try FileManager.default.removeItem(at: path)
         try await model.saveNow().value
         #expect(try folder.readHistory().map(\.text) == ["draft"])
