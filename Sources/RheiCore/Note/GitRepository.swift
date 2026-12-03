@@ -86,7 +86,7 @@ extension NoteFolder {
     }
 
     /// Once, for a folder an earlier Rhei kept in git: its commits become the history.
-    public func importGitHistory() async throws {
+    func importGitHistory() async throws {
         guard !hasHistory, let git = gitRepository else { return }
         try writeHistory(await git.versions())
     }

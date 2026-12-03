@@ -14,29 +14,10 @@ struct SettingsView: View {
         Form {
             // GitHub and sync are one thing: a repository, how often, and where it stands.
             Section("Sync") {
-                if let login = model.github.login {
-                    LabeledContent("GitHub") {
-                        HStack(spacing: 10) {
-                            Text(login)
-                            Button("Log Out") { perform("Couldn’t log out") { try await model.logOut() } }
-                        }
-                    }
+                account
+                if model.github.login != nil {
                     repositoryPicker
-                    if model.repository != nil {
-                        Picker("Every", selection: $syncHours) {
-                            ForEach([1, 3, 6, 12, 24], id: \.self) { Text($0 == 1 ? "hour" : "\($0) hours").tag($0) }
-                        }
-                        LabeledContent {
-                            Button("Sync Now") { model.saveNow() }
-                                .disabled(model.isSyncing)
-                        } label: {
-                            SyncStatus(model: model)
-                        }
-                    }
-                } else {
-                    LabeledContent("GitHub") {
-                        Button("Log In…", action: logIn)
-                    }
+                    if model.repository != nil { schedule }
                 }
             }
             .disabled(isBusy || !model.isLoaded)
@@ -57,6 +38,36 @@ struct SettingsView: View {
             catch { if !Task.isCancelled { report("Couldn’t load repositories", error) } }
         }
         .onChange(of: appearance) { appearance.apply() }
+    }
+
+    // MARK: Sync
+
+    private var account: some View {
+        LabeledContent("GitHub") {
+            if let login = model.github.login {
+                HStack(spacing: 10) {
+                    Text(login)
+                    Button("Log Out") { perform("Couldn’t log out") { try await model.logOut() } }
+                }
+            } else {
+                Button("Log In…", action: logIn)
+            }
+        }
+    }
+
+    /// How often the note is sent, and where sync stands.
+    @ViewBuilder private var schedule: some View {
+        Picker("Every", selection: $syncHours) {
+            ForEach([1, 3, 6, 12, 24], id: \.self) { hours in
+                Text(hours == 1 ? "hour" : "\(hours) hours").tag(hours)
+            }
+        }
+        LabeledContent {
+            Button("Sync Now") { model.saveNow() }
+                .disabled(model.isSyncing)
+        } label: {
+            SyncStatus(model: model)
+        }
     }
 
     // MARK: Repository

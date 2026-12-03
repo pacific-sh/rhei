@@ -69,10 +69,9 @@ final class AppModel {
     }
 
     func loadNote() async throws {
-        try folder.prepare()
-        try await folder.importGitHistory()
-        history = try await folder.loadHistory()
-        text = try folder.readNote()
+        let note = try await folder.open()
+        text = note.text
+        history = note.history
         editorCommand = EditorCommand(.end)
         isLoaded = true
     }
@@ -106,10 +105,10 @@ final class AppModel {
     /// Saves a version and, when connected, pushes it.
     @discardableResult
     func saveNow() -> Task<Void, any Error> {
-        perform(save: true) { try await self.save() }
+        perform(coalescingSaves: true) { try await self.saveCurrentVersion() }
     }
 
-    private func save() async throws {
+    private func saveCurrentVersion() async throws {
         guard isLoaded else { return }
         let snapshot = text
         try folder.writeNote(snapshot)
@@ -117,8 +116,7 @@ final class AppModel {
         if let syncer {
             apply(try await syncer.push(localText: snapshot))
         } else if history.versions.last?.text != snapshot {
-            let version = Version(id: "local-\(UUID().uuidString)", date: .now, text: snapshot)
-            updateHistory(try await folder.saveVersion(version))
+            updateHistory(try await folder.saveLocalVersion(snapshot))
         }
     }
 
@@ -140,9 +138,9 @@ final class AppModel {
     /// Queues `work` behind what is already running, and keeps whether it
     /// went well.
     private func perform(
-        save: Bool = false, _ work: @escaping @MainActor () async throws -> Void
+        coalescingSaves: Bool = false, _ work: @escaping @MainActor () async throws -> Void
     ) -> Task<Void, any Error> {
-        operations.submit(save: save) {
+        operations.enqueue(coalescingSaves: coalescingSaves) {
             do {
                 try await work()
                 self.errorMessage = nil
@@ -262,7 +260,7 @@ final class AppModel {
             defer { self.isChangingRepository = false }
 
             // The outgoing draft must be safe before any incoming note replaces it.
-            try await self.save()
+            try await self.saveCurrentVersion()
             let target = try await destination()
             let next = self.makeSyncer(remote: target.remote, state: target.state)
             let outcome = try await next.connect(localText: self.text, importedCommit: target.importedCommit)

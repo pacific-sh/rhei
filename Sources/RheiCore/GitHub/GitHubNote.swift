@@ -31,10 +31,7 @@ public struct GitHubNote: NoteRemote {
     // MARK: Reading
 
     public func head(ifNoneMatch etag: String?) async throws -> RemoteHead {
-        struct Ref: Decodable {
-            struct Object: Decodable { let sha: String }
-            let object: Object
-        }
+        struct Reference: Decodable { let object: GitObject }
         let response = try await api.send(
             "/repos/\(repository)/git/ref/heads/\(branch)",
             headers: etag.map { ["If-None-Match": $0] } ?? [:],
@@ -43,7 +40,7 @@ public struct GitHubNote: NoteRemote {
         switch response.status {
         case 304: return .unchanged
         case 404, 409: return .empty // no branch yet, or no commits at all
-        default: return .at(commit: try response.decoded(as: Ref.self).object.sha, etag: response.etag)
+        default: return .at(commit: try response.decoded(as: Reference.self).object.sha, etag: response.etag)
         }
     }
 
@@ -95,9 +92,8 @@ public struct GitHubNote: NoteRemote {
             let author: Person
         }
         struct Written: Decodable {
-            struct Object: Decodable { let sha: String }
-            let content: Object
-            let commit: Object
+            let content: GitObject
+            let commit: GitObject
         }
 
         let stamp = date.formatted(.iso8601)
@@ -110,23 +106,30 @@ public struct GitHubNote: NoteRemote {
             let written = try await api.send(contentsPath, method: .put, body: commit).decoded(as: Written.self)
             return PushedCommit(commit: written.commit.sha, blob: written.content.sha, date: date)
         } catch let rejection as GitHubError where rejection.status == 409 || rejection.status == 422 {
-            // GitHub also uses these codes for permanent failures. Another
-            // device pushed only if the file on the branch is no longer `blob`.
-            let current: File?
-            do {
-                current = try await contents(at: branch)
-            } catch {
-                try Task.checkCancellation()
-                throw rejection
-            }
-            if current?.sha != blob { throw RemoteMoved() }
+            // GitHub also uses these codes for permanent failures. Retry only
+            // when another device really did push in between.
+            if try await noteChanged(since: blob) { throw RemoteMoved() }
             throw rejection
+        }
+    }
+
+    /// The note on the branch is no longer `blob`. False when that can't be told.
+    private func noteChanged(since blob: String?) async throws -> Bool {
+        do {
+            return try await contents(at: branch)?.sha != blob
+        } catch {
+            try Task.checkCancellation()
+            return false
         }
     }
 
     // MARK: The contents API
 
     private var contentsPath: String { "/repos/\(repository)/contents/\(path)" }
+
+    private struct GitObject: Decodable {
+        let sha: String
+    }
 
     private struct File: Decodable {
         let sha: String

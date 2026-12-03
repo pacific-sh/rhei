@@ -17,6 +17,16 @@ public struct NoteFolder: Sendable {
     private var historyURL: URL { metaURL.appending(path: "history.json") }
     private var stateURL: URL { metaURL.appending(path: "sync.json") }
 
+    /// The note and its history, as a device needs them at launch. Async, so
+    /// that years of versions are read and indexed off the caller's actor.
+    public func open() async throws -> (text: String, history: History) {
+        try prepare()
+        #if os(macOS)
+        try await importGitHistory()
+        #endif
+        return (try readNote(), History(versions: try readHistory()))
+    }
+
     /// A new folder starts with `welcome` as its note.
     public func prepare() throws {
         let files = FileManager.default
@@ -65,17 +75,11 @@ public struct NoteFolder: Sendable {
         return versions
     }
 
-    // Years of versions take a moment to read and index, so these two are
-    // async: they run off the caller's actor.
-
-    /// Every version, ready for the timeline and search.
-    public func loadHistory() async throws -> History {
-        History(versions: try readHistory())
-    }
-
-    /// Saves `version`, and returns the history with it.
-    public func saveVersion(_ version: Version) async throws -> History {
-        History(versions: try appendHistory([version]))
+    /// Saves the note as a version made on this device, not yet in any
+    /// repository, and returns the history with it. Async like `open`.
+    public func saveLocalVersion(_ text: String) async throws -> History {
+        let version = Version(id: "local-\(UUID().uuidString)", date: .now, text: text)
+        return History(versions: try appendHistory([version]))
     }
 
     // MARK: Sync state

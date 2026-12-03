@@ -4,32 +4,32 @@ import Observation
 /// the order they were asked for.
 @MainActor @Observable
 final class SyncQueue {
-    private var tail: Task<Void, any Error>?
-    @ObservationIgnored private var sequence = 0
+    private var lastOperation: Task<Void, any Error>?
+    @ObservationIgnored private var lastRequestID = 0
     /// The last operation is a save that has not started.
-    @ObservationIgnored private var isSavePending = false
+    @ObservationIgnored private var isSaveQueued = false
 
-    var isBusy: Bool { tail != nil }
+    var isBusy: Bool { lastOperation != nil }
 
-    /// A save asked for while another is still waiting its turn becomes that
-    /// one. A save that has started cannot be shared: typing may continue
-    /// while it runs.
+    /// Repeated saves share the last request until it starts reading the
+    /// draft. Once it has, typing may continue, so the next save is its own.
     @discardableResult
-    func submit(save: Bool = false, _ work: @escaping @MainActor () async throws -> Void) -> Task<Void, any Error> {
-        if save, isSavePending, let tail { return tail }
-        let previous = tail
-        sequence += 1
-        let ticket = sequence
-        isSavePending = save
+    func enqueue(
+        coalescingSaves: Bool = false, _ work: @escaping @MainActor () async throws -> Void
+    ) -> Task<Void, any Error> {
+        if coalescingSaves, isSaveQueued, let lastOperation { return lastOperation }
+        let previous = lastOperation
+        lastRequestID += 1
+        let requestID = lastRequestID
+        isSaveQueued = coalescingSaves
 
-        let next = Task {
+        let operation = Task {
             _ = await previous?.result
-            // Nothing was submitted after this one: it is still the last.
-            if ticket == sequence { isSavePending = false }
-            defer { if ticket == sequence { tail = nil } }
+            if requestID == lastRequestID { isSaveQueued = false }
+            defer { if requestID == lastRequestID { lastOperation = nil } }
             try await work()
         }
-        tail = next
-        return next
+        lastOperation = operation
+        return operation
     }
 }
