@@ -37,9 +37,9 @@ public actor Syncer {
         self.writeDraft = writeDraft ?? { _, mergedNote in try folder.writeNote(mergedNote) }
     }
 
-    public func connect(localText: String, importedCommit: String? = nil) async throws -> Outcome {
+    public func connect(localText: String) async throws -> Outcome {
         let change = try await retryingOnceIfRemoteMoved {
-            try await exchange.opening(draft: localText, importedCommit: importedCommit)
+            try await exchange.opening(draft: localText)
         }
 
         let previousCheckpoint = try folder.readCheckpoint()

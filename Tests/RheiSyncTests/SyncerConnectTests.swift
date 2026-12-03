@@ -54,18 +54,6 @@ struct SyncerConnectTests {
         #expect(await repositoryWithoutNote.text == "unsaved draft")
     }
 
-    @Test("a draft survives sending this device's git history to the repository")
-    func draftSurvivesGitImport() async throws {
-        let remote = FakeRemote(text: "imported")
-        let importedCommit = try #require(await remote.commits.last?.sha)
-        await remote.pushFromElsewhere("imported\nphone")
-        let device = devices.syncer(try devices.folder(), remote)
-
-        let outcome = try await device.connect(localText: "imported\nmac", importedCommit: importedCommit)
-
-        #expect(outcome.text == "imported\nmac\nphone")
-    }
-
     @Test("coming back to a repository restores its note")
     func reconnectingRestoresNote() async throws {
         let folder = try devices.folder()

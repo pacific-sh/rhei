@@ -20,7 +20,7 @@ let package = Package(
         .target(name: "RheiSync", dependencies: ["RheiNote"]),
         // GitHub as that remote: the REST client, the note in a repository,
         // signing in, and the token.
-        .target(name: "RheiGitHub", dependencies: ["RheiNote", "RheiSync"]),
+        .target(name: "RheiGitHub", dependencies: ["RheiSync"]),
         // The macOS app.
         .executableTarget(name: "Rhei", dependencies: ["RheiNote", "RheiSync", "RheiGitHub"]),
 

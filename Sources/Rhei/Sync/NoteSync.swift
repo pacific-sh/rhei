@@ -114,10 +114,8 @@ final class NoteSync {
 
             let repository = try await chooseRepository()
             let remote = try await self.github.note(in: repository)
-            let importedCommit = try await self.sendHistoryKeptInGit(to: remote)
             let newSyncer = self.makeSyncer(remote: remote, checkpoint: remote.checkpointBeforeFirstSync)
-
-            let outcome = try await newSyncer.connect(localText: self.note.text, importedCommit: importedCommit)
+            let outcome = try await newSyncer.connect(localText: self.note.text)
 
             self.record(outcome, from: newSyncer)
         }
@@ -176,17 +174,6 @@ final class NoteSync {
         if hasChangedSinceLastVersion {
             note.replaceHistory(with: try await note.folder.saveLocalVersion(snapshot))
         }
-    }
-
-    /// An empty repository first receives the history kept in git, so every
-    /// device shares one timeline. Returns the last commit it was sent.
-    private func sendHistoryKeptInGit(to remote: GitHubNote) async throws -> String? {
-        guard connection == nil, let historyKeptInGit = note.folder.gitHistory else { return nil }
-        guard try await remote.head(ifNoneMatch: nil) == .empty else { return nil }
-
-        return try await historyKeptInGit.push(
-            toGitHub: remote.repository, branch: remote.branch, token: remote.api.token
-        )
     }
 
     private func runQueued(

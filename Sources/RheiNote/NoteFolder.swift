@@ -13,12 +13,9 @@ public struct NoteFolder: Sendable {
         self.root = root
     }
 
+    /// Async, so that a long history is read off the main actor.
     public func open() async throws -> (text: String, history: History) {
         try createIfMissing()
-
-        #if os(macOS)
-        try await importGitHistoryIfNeverImported()
-        #endif
 
         let text = try readNote()
         let history = History(versions: try readHistory())

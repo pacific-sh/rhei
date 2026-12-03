@@ -44,7 +44,7 @@ struct RemoteExchange {
         }
     }
 
-    func opening(draft: String, importedCommit: String?) async throws -> SyncChange {
+    func opening(draft: String) async throws -> SyncChange {
         guard case .at(let headCommit, let etag) = try await remote.head(ifNoneMatch: nil) else {
             return try await upload(draft, replacing: nil, after: [])
         }
@@ -52,17 +52,16 @@ struct RemoteExchange {
         let noteAtHead = try await remote.file(at: headCommit)
         let remoteVersions = try await download(after: nil)
 
-        let note = try await noteToStartWith(
-            draft: draft, noteAtHead: noteAtHead, headCommit: headCommit, importedCommit: importedCommit
-        )
-
-        if let noteAtHead, noteAtHead.text == note {
-            let checkpointAtHead = checkpoint.agreeing(on: noteAtHead, at: headCommit, etag: etag)
-
-            return SyncChange(text: note, checkpoint: checkpointAtHead, versionsToRecord: remoteVersions)
+        guard let noteAtHead else {
+            return try await upload(draft, replacing: nil, after: remoteVersions)
         }
 
-        return try await upload(note, replacing: noteAtHead?.blob, after: remoteVersions)
+        let noteInRepositoryReplacesDraft = noteAtHead.text
+        let checkpointAtHead = checkpoint.agreeing(on: noteAtHead, at: headCommit, etag: etag)
+
+        return SyncChange(
+            text: noteInRepositoryReplacesDraft, checkpoint: checkpointAtHead, versionsToRecord: remoteVersions
+        )
     }
 
     func upload(
@@ -77,26 +76,6 @@ struct RemoteExchange {
             checkpoint: checkpoint.agreeing(on: pushedFile, at: pushed.commit, etag: nil),
             versionsToRecord: downloadedVersions + [pushedVersion]
         )
-    }
-
-    private func noteToStartWith(
-        draft: String, noteAtHead: RemoteFile?, headCommit: String, importedCommit: String?
-    ) async throws -> String {
-        let headIsHistoryThisDeviceJustSent = importedCommit == headCommit
-
-        if headIsHistoryThisDeviceJustSent {
-            return draft
-        }
-
-        if let importedCommit {
-            let noteThisDeviceSent = try await remote.file(at: importedCommit)
-
-            return LineMerge.merge(base: noteThisDeviceSent?.text ?? "", ours: draft, theirs: noteAtHead?.text ?? "")
-        }
-
-        let noteInRepositoryReplacesDraft = noteAtHead?.text ?? draft
-
-        return noteInRepositoryReplacesDraft
     }
 
     private func download(after commit: String?) async throws -> [Version] {

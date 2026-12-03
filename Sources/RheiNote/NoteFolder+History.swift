@@ -3,10 +3,6 @@ import Foundation
 extension NoteFolder {
     private static let historyFileName = "history.json"
 
-    public var hasHistory: Bool {
-        metadata.has(Self.historyFileName)
-    }
-
     public func readHistory() throws -> [Version] {
         try metadata.read([Version].self, from: Self.historyFileName) ?? []
     }

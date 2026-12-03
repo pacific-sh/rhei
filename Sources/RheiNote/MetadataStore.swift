@@ -28,10 +28,6 @@ public struct MetadataStore: Sendable {
         }
     }
 
-    func has(_ fileName: String) -> Bool {
-        FileManager.default.fileExists(atPath: directory.appending(path: fileName).path)
-    }
-
     func createDirectoryIfMissing() throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
