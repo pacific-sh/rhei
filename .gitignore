@@ -1,0 +1,5 @@
+.build/
+.swiftpm/
+build/
+.context/
+.DS_Store

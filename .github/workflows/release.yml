@@ -1,0 +1,25 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  dmg:
+    runs-on: macos-15
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - run: swift test
+
+      - run: scripts/build-app.sh "${GITHUB_REF_NAME#v}"
+
+      - run: scripts/build-dmg.sh
+
+      - run: gh release create "$GITHUB_REF_NAME" build/Rhei.dmg --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
