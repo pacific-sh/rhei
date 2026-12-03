@@ -8,6 +8,8 @@ struct SyncSettings: View {
 
     @AppStorage(Preferences.syncHours) private var syncHours = Preferences.defaultSyncHours
     @State private var isAccountActionRunning = false
+    @State private var loginCode: DeviceLogin.Code?
+    @State private var failure: String?
 
     var body: some View {
         let isLoggedIn = sync.github.login != nil
@@ -23,22 +25,40 @@ struct SyncSettings: View {
             if isLoggedIn, isConnected {
                 schedule
             }
+
+            if let failure {
+                Text(failure)
+                    .foregroundStyle(.red)
+            }
         }
         .disabled(isAccountActionRunning || !sync.isNoteLoaded)
     }
 
     private var account: some View {
-        LabeledContent("GitHub") {
-            if let login = sync.github.login {
-                HStack(spacing: 10) {
+        LabeledContent {
+            HStack(spacing: 10) {
+                if let login = sync.github.login {
                     Text(login)
 
                     Button("Log Out") {
                         perform("Couldn’t log out", sync.logOut)
                     }
+                } else if let loginCode {
+                    Text(loginCode.userCode)
+                        .monospaced()
+
+                    Button("Open GitHub") {
+                        finishLogIn(with: loginCode)
+                    }
+                } else {
+                    Button("Log In…", action: startLogIn)
                 }
-            } else {
-                Button("Log In…", action: logIn)
+            }
+        } label: {
+            Text("GitHub")
+
+            if loginCode != nil {
+                Text("Enter this code on GitHub. It’s copied.")
             }
         }
         .task(id: sync.github.login) {
@@ -67,18 +87,22 @@ struct SyncSettings: View {
         } catch {
             guard !Task.isCancelled else { return }
 
-            NSAlert.report("Couldn’t load repositories", error)
+            report("Couldn’t load repositories", error)
         }
     }
 
-    private func logIn() {
+    private func startLogIn() {
         perform("Couldn’t log in to GitHub") {
             let code = try await DeviceLogin.start()
             copyToPasteboard(code.userCode)
 
-            let instructions = "Enter this code on GitHub (it’s copied):\n\n\(code.userCode)"
+            loginCode = code
+        }
+    }
 
-            guard NSAlert.confirm("Log in with GitHub", detail: instructions, action: "Open GitHub") else { return }
+    private func finishLogIn(with code: DeviceLogin.Code) {
+        perform("Couldn’t log in to GitHub") {
+            defer { loginCode = nil }
 
             NSWorkspace.shared.open(code.verificationURL)
             try await sync.github.signIn(with: code)
@@ -95,6 +119,7 @@ struct SyncSettings: View {
         guard !isAccountActionRunning else { return }
 
         isAccountActionRunning = true
+        failure = nil
 
         Task {
             defer { isAccountActionRunning = false }
@@ -102,8 +127,12 @@ struct SyncSettings: View {
             do {
                 try await accountAction()
             } catch {
-                NSAlert.report(failureTitle, error)
+                report(failureTitle, error)
             }
         }
+    }
+
+    private func report(_ failureTitle: String, _ error: any Error) {
+        failure = "\(failureTitle). \(error.localizedDescription)"
     }
 }

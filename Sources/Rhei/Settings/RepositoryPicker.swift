@@ -13,6 +13,10 @@ struct RepositoryPicker: View {
     let sync: NoteSync
     let perform: Perform
 
+    @State private var repositoryToSwitchTo: GitHubAPI.Repository?
+    @State private var isNamingNewRepository = false
+    @State private var newRepositoryName = "notes"
+
     var body: some View {
         Picker("Repository", selection: choice) {
             if let connectedRepository = sync.connectedRepository {
@@ -33,6 +37,22 @@ struct RepositoryPicker: View {
 
             Text("New Repository…").tag(Choice.new)
         }
+        .alert(
+            "Sync with \(repositoryToSwitchTo?.fullName ?? "") instead?",
+            isPresented: isAskingToSwitch,
+            presenting: repositoryToSwitchTo
+        ) { repository in
+            Button("Switch") { connect(to: repository) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text(consequencesOfSwitching)
+        }
+        .alert("New private repository", isPresented: $isNamingNewRepository) {
+            TextField("Name", text: $newRepositoryName)
+
+            Button("Create", action: createRepository)
+            Button("Cancel", role: .cancel) {}
+        }
     }
 
     /// The menu always shows the connected repository; picking another row
@@ -47,43 +67,52 @@ struct RepositoryPicker: View {
 
             case .named(let name):
                 if let repository = sync.github.repositories.first(where: { $0.fullName == name }) {
-                    connect(to: repository)
+                    pick(repository)
                 }
 
             case .new:
-                createRepository()
+                isNamingNewRepository = true
             }
         }
     }
 
-    private func connect(to repository: GitHubAPI.Repository) {
+    private var isAskingToSwitch: Binding<Bool> {
+        Binding {
+            repositoryToSwitchTo != nil
+        } set: { isAsking in
+            if !isAsking {
+                repositoryToSwitchTo = nil
+            }
+        }
+    }
+
+    private var consequencesOfSwitching: String {
+        """
+        If it already has a note, that note replaces this one here. \
+        The history of \(sync.connectedRepository ?? "") stays in the timeline.
+        """
+    }
+
+    private func pick(_ repository: GitHubAPI.Repository) {
         guard repository.fullName != sync.connectedRepository else { return }
 
-        if let connectedRepository = sync.connectedRepository {
-            let consequences = """
-                If it already has a note, that note replaces this one here. \
-                The history of \(connectedRepository) stays in the timeline.
-                """
+        let isAlreadyConnectedElsewhere = sync.connectedRepository != nil
 
-            let hasAgreedToSwitch = NSAlert.confirm(
-                "Sync with \(repository.fullName) instead?", detail: consequences, action: "Switch"
-            )
-
-            guard hasAgreedToSwitch else { return }
+        if isAlreadyConnectedElsewhere {
+            repositoryToSwitchTo = repository
+        } else {
+            connect(to: repository)
         }
+    }
 
+    private func connect(to repository: GitHubAPI.Repository) {
         perform("Couldn’t connect to \(repository.fullName)") {
             try await sync.connect(to: repository)
         }
     }
 
     private func createRepository() {
-        let nameField = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 22))
-        nameField.stringValue = "notes"
-
-        guard NSAlert.confirm("New private repository", action: "Create", field: nameField) else { return }
-
-        let name = nameField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = newRepositoryName.trimmingCharacters(in: .whitespacesAndNewlines)
 
         guard !name.isEmpty else { return }
 
