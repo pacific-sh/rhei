@@ -37,6 +37,6 @@ extension GitHubNote {
     static let testBranch = "notes/2026+work"
 
     static func answering(_ respond: @escaping @Sendable (URLRequest) throws -> Reply) -> GitHubNote {
-        GitHubNote(api: .answering(respond), state: SyncState(repository: "example/notes", branch: testBranch))
+        GitHubNote(api: .answering(respond), checkpoint: Checkpoint(repository: "example/notes", branch: testBranch))
     }
 }

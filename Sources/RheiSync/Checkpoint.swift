@@ -2,7 +2,7 @@ import Foundation
 
 /// The last version this device and the repository agreed on, which every
 /// merge starts from. Saved as `sync.json`, so the names stay as they are.
-public struct SyncState: Codable, Sendable, Equatable {
+public struct Checkpoint: Codable, Sendable, Equatable {
     /// "owner/name".
     public var repository: String
     public var branch: String
@@ -25,18 +25,18 @@ public struct SyncState: Codable, Sendable, Equatable {
         self.authorEmail = authorEmail
     }
 
-    public func hasSameRemote(as other: SyncState) -> Bool {
+    public func hasSameRemote(as other: Checkpoint) -> Bool {
         repository == other.repository && branch == other.branch
     }
 
-    func agreeing(on file: RemoteFile?, at commit: String, etag: String?) -> SyncState {
-        var checkpoint = self
-        checkpoint.baseCommit = commit
-        checkpoint.baseBlob = file?.blob
-        checkpoint.baseText = file?.text ?? ""
-        checkpoint.etag = etag
-        checkpoint.lastSynced = .now
+    func agreeing(on file: RemoteFile?, at commit: String, etag: String?) -> Checkpoint {
+        var agreed = self
+        agreed.baseCommit = commit
+        agreed.baseBlob = file?.blob
+        agreed.baseText = file?.text ?? ""
+        agreed.etag = etag
+        agreed.lastSynced = .now
 
-        return checkpoint
+        return agreed
     }
 }

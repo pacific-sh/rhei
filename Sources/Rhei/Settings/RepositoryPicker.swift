@@ -10,13 +10,13 @@ struct RepositoryPicker: View {
         case new
     }
 
-    let store: NoteStore
+    let sync: NoteSync
     let perform: Perform
 
     var body: some View {
         Picker("Repository", selection: choice) {
-            if let connectedRepository = store.connectedRepository {
-                let isMissingFromList = !store.github.repositories.contains { $0.fullName == connectedRepository }
+            if let connectedRepository = sync.connectedRepository {
+                let isMissingFromList = !sync.github.repositories.contains { $0.fullName == connectedRepository }
 
                 if isMissingFromList {
                     Text(connectedRepository).tag(Choice.named(connectedRepository))
@@ -25,7 +25,7 @@ struct RepositoryPicker: View {
                 Text("Choose…").tag(Choice.none)
             }
 
-            ForEach(store.github.repositories) { repository in
+            ForEach(sync.github.repositories) { repository in
                 Text(repository.fullName).tag(Choice.named(repository.fullName))
             }
 
@@ -39,14 +39,14 @@ struct RepositoryPicker: View {
     /// acts on it.
     private var choice: Binding<Choice> {
         Binding {
-            store.connectedRepository.map(Choice.named) ?? .none
+            sync.connectedRepository.map(Choice.named) ?? .none
         } set: { pickedChoice in
             switch pickedChoice {
             case .none:
                 break
 
             case .named(let name):
-                if let repository = store.github.repositories.first(where: { $0.fullName == name }) {
+                if let repository = sync.github.repositories.first(where: { $0.fullName == name }) {
                     connect(to: repository)
                 }
 
@@ -57,9 +57,9 @@ struct RepositoryPicker: View {
     }
 
     private func connect(to repository: GitHubAPI.Repository) {
-        guard repository.fullName != store.connectedRepository else { return }
+        guard repository.fullName != sync.connectedRepository else { return }
 
-        if let connectedRepository = store.connectedRepository {
+        if let connectedRepository = sync.connectedRepository {
             let consequences = """
                 If it already has a note, that note replaces this one here. \
                 The history of \(connectedRepository) stays in the timeline.
@@ -73,7 +73,7 @@ struct RepositoryPicker: View {
         }
 
         perform("Couldn’t connect to \(repository.fullName)") {
-            try await store.connect(to: repository)
+            try await sync.connect(to: repository)
         }
     }
 
@@ -88,7 +88,7 @@ struct RepositoryPicker: View {
         guard !name.isEmpty else { return }
 
         perform("Couldn’t set up the private repository") {
-            try await store.createRepositoryAndConnect(named: name)
+            try await sync.createRepositoryAndConnect(named: name)
         }
     }
 }

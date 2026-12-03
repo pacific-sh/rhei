@@ -14,14 +14,14 @@ struct SyncerPushPullTests {
         await remote.pushFromElsewhere("a\n\nb\n\nfrom phone")
 
         let pulled = try await mac.pull(localText: "a\n\nb\n\ntyped on mac")
-        let lastSyncedAfterPull = await mac.state.lastSynced
+        let lastSyncedAfterPull = await mac.checkpoint.lastSynced
         let pulledAgain = try await mac.pull(localText: pulled.text)
 
         #expect(pulled.text.contains("from phone") && pulled.text.contains("typed on mac"))
         #expect(pulled.history?.versions.count == 2)
         #expect(await remote.successfulPuts == 1)
         #expect(pulledAgain.history == nil)
-        #expect(await mac.state.lastSynced == lastSyncedAfterPull)
+        #expect(await mac.checkpoint.lastSynced == lastSyncedAfterPull)
     }
 
     @Test("pushing sends the note once, and only when it changed")

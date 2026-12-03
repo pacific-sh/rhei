@@ -31,14 +31,19 @@ public struct GitHubNote: NoteRemote {
         self.path = path
     }
 
-    public init(api: GitHubAPI, state: SyncState) {
+    public init(api: GitHubAPI, checkpoint: Checkpoint) {
         self.init(
             api: api,
-            repository: state.repository,
-            branch: state.branch,
-            authorName: state.authorName,
-            authorEmail: state.authorEmail
+            repository: checkpoint.repository,
+            branch: checkpoint.branch,
+            authorName: checkpoint.authorName,
+            authorEmail: checkpoint.authorEmail
         )
+    }
+
+    /// Nothing is agreed with the repository yet.
+    public var checkpointBeforeFirstSync: Checkpoint {
+        Checkpoint(repository: repository, branch: branch, authorName: authorName, authorEmail: authorEmail)
     }
 
     public func head(ifNoneMatch etag: String?) async throws -> RemoteHead {
@@ -74,9 +79,7 @@ public struct GitHubNote: NoteRemote {
     }
 
     public func file(at commit: String) async throws -> RemoteFile? {
-        guard let revision = try await noteFile.read(at: commit) else { return nil }
-
-        return RemoteFile(text: revision.text, blob: revision.blob)
+        try await noteFile.read(at: commit)
     }
 
     public func commits(after knownCommit: String?) async throws -> [RemoteCommit] {
@@ -124,9 +127,7 @@ public struct GitHubNote: NoteRemote {
         let author = RepositoryFile.Author(name: authorName, email: authorEmail)
 
         do {
-            let written = try await noteFile.write(text, replacing: blob, on: branch, by: author, at: date)
-
-            return PushedCommit(commit: written.commit, blob: written.blob, date: date)
+            return try await noteFile.write(text, replacing: blob, on: branch, by: author, at: date)
         } catch let rejection as GitHubError where rejection.status == 409 || rejection.status == 422 {
             // GitHub answers with these codes for permanent failures too.
             if try await noteChanged(since: blob) {

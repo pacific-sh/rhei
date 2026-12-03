@@ -3,7 +3,7 @@ import Foundation
 
 /// The notes folder as earlier versions of Rhei kept it: one file in a git
 /// repository, a commit for every version.
-public struct GitRepository: Sendable {
+public struct GitHistory: Sendable {
     public let root: URL
 
     private let noteFileName = "note.txt"

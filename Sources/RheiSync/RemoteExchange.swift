@@ -14,33 +14,33 @@ struct RemoteExchange {
     private static let maximumConcurrentDownloads = 8
 
     let remote: any NoteRemote
-    let state: SyncState
+    let checkpoint: Checkpoint
     let folder: NoteFolder
 
     func incoming(mergedInto draft: String) async throws -> Incoming {
-        switch try await remote.head(ifNoneMatch: state.etag) {
+        switch try await remote.head(ifNoneMatch: checkpoint.etag) {
         case .unchanged:
             return .nothing
 
         case .empty:
-            let branchHasDisappeared = state.baseCommit != nil
+            let branchHasDisappeared = checkpoint.baseCommit != nil
 
             if branchHasDisappeared {
-                throw SyncError.missingBranch
+                throw MissingBranch()
             }
 
             return .nothing
 
-        case .at(let headCommit, let etag) where headCommit == state.baseCommit:
+        case .at(let headCommit, let etag) where headCommit == checkpoint.baseCommit:
             return .nothingNew(etag: etag)
 
         case .at(let headCommit, let etag):
             let noteAtHead = try await remote.file(at: headCommit)
-            let mergedNote = LineMerge.merge(base: state.baseText, ours: draft, theirs: noteAtHead?.text ?? "")
-            let newVersions = try await download(after: state.baseCommit)
-            let checkpoint = state.agreeing(on: noteAtHead, at: headCommit, etag: etag)
+            let mergedNote = LineMerge.merge(base: checkpoint.baseText, ours: draft, theirs: noteAtHead?.text ?? "")
+            let newVersions = try await download(after: checkpoint.baseCommit)
+            let checkpointAtHead = checkpoint.agreeing(on: noteAtHead, at: headCommit, etag: etag)
 
-            return .change(SyncChange(text: mergedNote, checkpoint: checkpoint, versionsToRecord: newVersions))
+            return .change(SyncChange(text: mergedNote, checkpoint: checkpointAtHead, versionsToRecord: newVersions))
         }
     }
 
@@ -57,9 +57,9 @@ struct RemoteExchange {
         )
 
         if let noteAtHead, noteAtHead.text == note {
-            let checkpoint = state.agreeing(on: noteAtHead, at: headCommit, etag: etag)
+            let checkpointAtHead = checkpoint.agreeing(on: noteAtHead, at: headCommit, etag: etag)
 
-            return SyncChange(text: note, checkpoint: checkpoint, versionsToRecord: remoteVersions)
+            return SyncChange(text: note, checkpoint: checkpointAtHead, versionsToRecord: remoteVersions)
         }
 
         return try await upload(note, replacing: noteAtHead?.blob, after: remoteVersions)
@@ -74,7 +74,7 @@ struct RemoteExchange {
 
         return SyncChange(
             text: text,
-            checkpoint: state.agreeing(on: pushedFile, at: pushed.commit, etag: nil),
+            checkpoint: checkpoint.agreeing(on: pushedFile, at: pushed.commit, etag: nil),
             versionsToRecord: downloadedVersions + [pushedVersion]
         )
     }

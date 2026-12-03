@@ -4,12 +4,12 @@ struct ContentView: View {
     private static let timelineWidth: CGFloat = 40
 
     let note: Note
-    let store: NoteStore
+    let sync: NoteSync
     let navigation: Navigation
 
     var body: some View {
         let isShowingNow = navigation.pastVersion == nil
-        let isEditable = note.isLoaded && !store.isChangingRepository && isShowingNow
+        let isEditable = note.isLoaded && !sync.isChangingRepository && isShowingNow
 
         ZStack(alignment: .top) {
             // Stays alive under a past version, so undo and scroll survive the look back.
@@ -17,7 +17,7 @@ struct ContentView: View {
                 text: note.text,
                 command: navigation.editorCommand,
                 isEditable: isEditable,
-                onChange: store.noteChanged(to:)
+                onChange: sync.noteChanged(to:)
             )
             .opacity(isShowingNow ? 1 : 0)
             .allowsHitTesting(isShowingNow)
@@ -43,7 +43,7 @@ struct ContentView: View {
             }
         }
         .overlay(alignment: .bottomLeading) {
-            if let errorMessage = store.errorMessage {
+            if let errorMessage = sync.errorMessage {
                 errorLine(errorMessage)
             }
         }

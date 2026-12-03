@@ -6,7 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private static let longestWaitForPushBeforeQuit: Duration = .seconds(10)
 
     let note: Note
-    let store: NoteStore
+    let sync: NoteSync
     let navigation: Navigation
 
     private var isWaitingForPushBeforeQuit = false
@@ -15,7 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let note = Note()
 
         self.note = note
-        store = NoteStore(note: note)
+        sync = NoteSync(note: note)
         navigation = Navigation(note: note)
 
         super.init()
@@ -27,13 +27,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         closeSearchOrReturnToNowOnEscape()
 
         Task {
-            await store.start(whenLoaded: navigation.moveToEndOfNote)
+            await sync.start(whenLoaded: navigation.moveToEndOfNote)
         }
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
         Task {
-            await store.pullRemoteChanges()
+            await sync.pullRemoteChanges()
         }
     }
 
@@ -44,11 +44,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard note.isLoaded else { return .terminateNow }
         guard !isWaitingForPushBeforeQuit else { return .terminateLater }
-        guard store.persistDraft() else { return .terminateCancel }
+        guard sync.persistDraft() else { return .terminateCancel }
 
         isWaitingForPushBeforeQuit = true
 
-        let push = store.saveNow()
+        let push = sync.saveNow()
         let deadline = Task { try? await Task.sleep(for: Self.longestWaitForPushBeforeQuit) }
 
         Task {
@@ -62,7 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
             isWaitingForPushBeforeQuit = false
 
-            let hasSavedWhatWasTypedMeanwhile = store.persistDraft()
+            let hasSavedWhatWasTypedMeanwhile = sync.persistDraft()
 
             sender.reply(toApplicationShouldTerminate: hasSavedWhatWasTypedMeanwhile)
         }

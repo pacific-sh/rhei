@@ -89,4 +89,21 @@ struct GitHubNoteReadingTests {
             try await remote.file(at: "commit")
         }
     }
+
+    @Test("before the first sync nothing is agreed, and the commits will carry the note's author")
+    func checkpointBeforeFirstSync() {
+        let remote = GitHubNote(
+            api: GitHubAPI(token: "test"),
+            repository: "example/notes",
+            branch: "main",
+            authorName: "Ada",
+            authorEmail: "ada@example.com"
+        )
+
+        let checkpoint = remote.checkpointBeforeFirstSync
+
+        #expect(checkpoint.baseCommit == nil)
+        #expect(checkpoint.authorName == "Ada")
+        #expect(GitHubNote(api: remote.api, checkpoint: checkpoint).checkpointBeforeFirstSync == checkpoint)
+    }
 }

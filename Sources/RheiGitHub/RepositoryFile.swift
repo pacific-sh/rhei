@@ -1,20 +1,11 @@
 import Foundation
+import RheiSync
 
 /// One file in a repository, read and written through GitHub's contents API.
 struct RepositoryFile: Sendable {
-    struct Revision {
-        let text: String
-        let blob: String
-    }
-
     struct Author {
         let name: String
         let email: String
-    }
-
-    struct Written {
-        let commit: String
-        let blob: String
     }
 
     private struct Contents: Decodable {
@@ -29,14 +20,14 @@ struct RepositoryFile: Sendable {
 
     private var contentsPath: String { "/repos/\(repository)/contents/\(path)" }
 
-    func read(at reference: String) async throws -> Revision? {
+    func read(at reference: String) async throws -> RemoteFile? {
         guard let contents = try await contents(at: reference) else { return nil }
 
         guard let text = try await text(of: contents, at: reference) else {
             throw URLError(.cannotDecodeContentData)
         }
 
-        return Revision(text: text, blob: contents.sha)
+        return RemoteFile(text: text, blob: contents.sha)
     }
 
     func blob(at reference: String) async throws -> String? {
@@ -45,7 +36,7 @@ struct RepositoryFile: Sendable {
 
     func write(
         _ text: String, replacing blob: String?, on branch: String, by author: Author, at date: Date
-    ) async throws -> Written {
+    ) async throws -> PushedCommit {
         struct NewCommit: Encodable {
             struct Person: Encodable {
                 let name: String
@@ -84,7 +75,7 @@ struct RepositoryFile: Sendable {
 
         let reply = try await api.send(contentsPath, method: .put, body: newCommit).decoded(as: Reply.self)
 
-        return Written(commit: reply.commit.sha, blob: reply.content.sha)
+        return PushedCommit(commit: reply.commit.sha, blob: reply.content.sha, date: date)
     }
 
     private func contents(at reference: String) async throws -> Contents? {

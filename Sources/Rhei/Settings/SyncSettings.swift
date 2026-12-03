@@ -4,44 +4,44 @@ import SwiftUI
 struct SyncSettings: View {
     private static let syncHoursChoices = [1, 3, 6, 12, 24]
 
-    let store: NoteStore
+    let sync: NoteSync
 
     @AppStorage(Preferences.syncHours) private var syncHours = Preferences.defaultSyncHours
     @State private var isAccountActionRunning = false
 
     var body: some View {
-        let isLoggedIn = store.github.login != nil
-        let isConnected = store.connectedRepository != nil
+        let isLoggedIn = sync.github.login != nil
+        let isConnected = sync.connectedRepository != nil
 
         Section("Sync") {
             account
 
             if isLoggedIn {
-                RepositoryPicker(store: store, perform: perform)
+                RepositoryPicker(sync: sync, perform: perform)
             }
 
             if isLoggedIn, isConnected {
                 schedule
             }
         }
-        .disabled(isAccountActionRunning || !store.isNoteLoaded)
+        .disabled(isAccountActionRunning || !sync.isNoteLoaded)
     }
 
     private var account: some View {
         LabeledContent("GitHub") {
-            if let login = store.github.login {
+            if let login = sync.github.login {
                 HStack(spacing: 10) {
                     Text(login)
 
                     Button("Log Out") {
-                        perform("Couldn’t log out", store.logOut)
+                        perform("Couldn’t log out", sync.logOut)
                     }
                 }
             } else {
                 Button("Log In…", action: logIn)
             }
         }
-        .task(id: store.github.login) {
+        .task(id: sync.github.login) {
             await loadRepositories()
         }
     }
@@ -54,16 +54,16 @@ struct SyncSettings: View {
         }
 
         LabeledContent {
-            Button("Sync Now") { store.saveNow() }
-                .disabled(store.isSyncing)
+            Button("Sync Now") { sync.saveNow() }
+                .disabled(sync.isSyncing)
         } label: {
-            SyncStatus(store: store)
+            SyncStatus(sync: sync)
         }
     }
 
     private func loadRepositories() async {
         do {
-            try await store.github.loadRepositories()
+            try await sync.github.loadRepositories()
         } catch {
             guard !Task.isCancelled else { return }
 
@@ -81,7 +81,7 @@ struct SyncSettings: View {
             guard NSAlert.confirm("Log in with GitHub", detail: instructions, action: "Open GitHub") else { return }
 
             NSWorkspace.shared.open(code.verificationURL)
-            try await store.github.signIn(with: code)
+            try await sync.github.signIn(with: code)
             NSApp.activate()
         }
     }

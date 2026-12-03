@@ -1,8 +1,6 @@
 import Foundation
 import Observation
 import RheiGitHub
-import RheiNote
-import RheiSync
 
 @MainActor @Observable
 final class GitHubAccount {
@@ -64,31 +62,18 @@ final class GitHubAccount {
         return newRepository
     }
 
-    /// An empty repository first receives the history kept in git, so every
-    /// device shares one timeline.
-    func destination(
-        for repository: GitHubAPI.Repository, importingHistoryFrom gitRepository: GitRepository?
-    ) async throws -> RepositoryDestination {
+    /// The account signs every commit to the note.
+    func note(in repository: GitHubAPI.Repository) async throws -> GitHubNote {
         guard let api else { throw CancellationError() }
 
         let user = try await api.user()
 
-        let state = SyncState(
+        return GitHubNote(
+            api: api,
             repository: repository.fullName,
             branch: repository.defaultBranch,
             authorName: user.name ?? user.login,
             authorEmail: user.privateCommitEmail
         )
-
-        let note = GitHubNote(api: api, state: state)
-        var destination = RepositoryDestination(remote: note, state: state)
-
-        if let gitRepository, try await note.head(ifNoneMatch: nil) == .empty {
-            destination.importedCommit = try await gitRepository.pushHistory(
-                toGitHub: state.repository, branch: state.branch, token: api.token
-            )
-        }
-
-        return destination
     }
 }

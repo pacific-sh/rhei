@@ -19,6 +19,6 @@ final class TestDevices {
     }
 
     func syncer(_ folder: NoteFolder, _ remote: FakeRemote, repository: String = "me/notes") -> Syncer {
-        Syncer(folder: folder, remote: remote, state: SyncState(repository: repository, branch: "main"))
+        Syncer(folder: folder, remote: remote, checkpoint: Checkpoint(repository: repository, branch: "main"))
     }
 }

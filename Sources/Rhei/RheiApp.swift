@@ -15,7 +15,7 @@ struct RheiApp: App {
 
     var body: some Scene {
         Window("Rhei", id: "main") {
-            ContentView(note: delegate.note, store: delegate.store, navigation: delegate.navigation)
+            ContentView(note: delegate.note, sync: delegate.sync, navigation: delegate.navigation)
                 .background(QuietTitleBar())
                 .task(id: syncHours) {
                     await repeatEvery(pushInterval) {
@@ -34,7 +34,7 @@ struct RheiApp: App {
             CommandGroup(replacing: .newItem) {}
 
             CommandGroup(replacing: .saveItem) {
-                Button("Save") { delegate.store.saveNow() }
+                Button("Save") { delegate.sync.saveNow() }
                     .keyboardShortcut("s")
             }
 
@@ -45,20 +45,20 @@ struct RheiApp: App {
         }
 
         Settings {
-            SettingsView(store: delegate.store)
+            SettingsView(sync: delegate.sync)
         }
     }
 
     private func pushIfLoaded() async {
         guard delegate.note.isLoaded else { return }
 
-        _ = await delegate.store.saveNow().result
+        _ = await delegate.sync.saveNow().result
     }
 
     private func pullWhileInFront() async {
         guard NSApp.isActive else { return }
 
-        await delegate.store.pullRemoteChanges()
+        await delegate.sync.pullRemoteChanges()
     }
 }
 

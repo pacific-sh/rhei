@@ -7,7 +7,7 @@ import RheiSync
 /// Keeps the note saved: in its file while it is typed, as a version on
 /// every save, and in the connected repository.
 @MainActor @Observable
-final class NoteStore {
+final class NoteSync {
     private static let draftWriteDelay: Duration = .milliseconds(400)
 
     let github = GitHubAccount()
@@ -16,13 +16,15 @@ final class NoteStore {
 
     private let note: Note
     private let queue = SyncQueue()
-    private var syncer: Syncer?
-    private var checkpoint: SyncState?
     private var delayedDraftWrite: Task<Void, Never>?
 
-    var connectedRepository: String? { checkpoint?.repository }
-    var lastSynced: Date? { checkpoint?.lastSynced }
-    var hasUnsentChanges: Bool { checkpoint.map { $0.baseText != note.text } ?? false }
+    /// The syncer works off the main thread, so the window reads the
+    /// checkpoint it last reported.
+    private var connection: (syncer: Syncer, checkpoint: Checkpoint)?
+
+    var connectedRepository: String? { connection?.checkpoint.repository }
+    var lastSynced: Date? { connection?.checkpoint.lastSynced }
+    var hasUnsentChanges: Bool { connection.map { $0.checkpoint.baseText != note.text } ?? false }
     var isSyncing: Bool { queue.isBusy }
     var isNoteLoaded: Bool { note.isLoaded }
 
@@ -72,38 +74,33 @@ final class NoteStore {
     }
 
     func pullRemoteChanges() async {
-        guard note.isLoaded, !isSyncing, let syncer else { return }
+        guard note.isLoaded, !isSyncing, let syncer = connection?.syncer else { return }
 
         let pull = runQueued {
-            self.record(try await syncer.pull(localText: self.note.text))
+            self.record(try await syncer.pull(localText: self.note.text), from: syncer)
         }
 
         _ = await pull.result
     }
 
-    func restoreConnection(_ remote: any NoteRemote, state: SyncState) {
-        syncer = makeSyncer(remote: remote, state: state)
-        checkpoint = state
+    func restoreConnection(to remote: any NoteRemote, at checkpoint: Checkpoint) {
+        connection = (makeSyncer(remote: remote, checkpoint: checkpoint), checkpoint)
     }
 
     func connect(to repository: GitHubAPI.Repository) async throws {
         guard repository.fullName != connectedRepository else { return }
 
-        try await switchRepository {
-            try await self.destination(for: repository)
-        }
+        try await switchRepository { repository }
     }
 
     func createRepositoryAndConnect(named name: String) async throws {
         try await switchRepository {
-            let repository = try await self.github.createRepository(name)
-
-            return try await self.destination(for: repository)
+            try await self.github.createRepository(name)
         }
     }
 
     func switchRepository(
-        to makeDestination: @escaping @MainActor () async throws -> RepositoryDestination
+        to chooseRepository: @escaping @MainActor () async throws -> GitHubAPI.Repository
     ) async throws {
         let switching = runQueued {
             guard self.note.isLoaded else { throw CancellationError() }
@@ -115,15 +112,14 @@ final class NoteStore {
             // The outgoing draft must be safe before any incoming note replaces it.
             try await self.saveCurrentVersion()
 
-            let destination = try await makeDestination()
-            let newSyncer = self.makeSyncer(remote: destination.remote, state: destination.state)
+            let repository = try await chooseRepository()
+            let remote = try await self.github.note(in: repository)
+            let importedCommit = try await self.sendHistoryKeptInGit(to: remote)
+            let newSyncer = self.makeSyncer(remote: remote, checkpoint: remote.checkpointBeforeFirstSync)
 
-            let outcome = try await newSyncer.connect(
-                localText: self.note.text, importedCommit: destination.importedCommit
-            )
+            let outcome = try await newSyncer.connect(localText: self.note.text, importedCommit: importedCommit)
 
-            self.syncer = newSyncer
-            self.record(outcome)
+            self.record(outcome, from: newSyncer)
         }
 
         try await switching.value
@@ -131,10 +127,9 @@ final class NoteStore {
 
     func logOut() async throws {
         let loggingOut = runQueued {
-            try self.note.folder.removeState()
+            try self.note.folder.removeCheckpoint()
 
-            self.syncer = nil
-            self.checkpoint = nil
+            self.connection = nil
             self.github.signOut()
         }
 
@@ -144,9 +139,9 @@ final class NoteStore {
     private func reconnectToSavedRepository() throws {
         github.restoreSavedLogin()
 
-        guard let api = github.api, let savedState = try note.folder.readState() else { return }
+        guard let api = github.api, let savedCheckpoint = try note.folder.readCheckpoint() else { return }
 
-        restoreConnection(GitHubNote(api: api, state: savedState), state: savedState)
+        restoreConnection(to: GitHubNote(api: api, checkpoint: savedCheckpoint), at: savedCheckpoint)
     }
 
     private func writeDraftWhenTypingPauses() {
@@ -170,8 +165,8 @@ final class NoteStore {
         try note.folder.writeNote(snapshot)
         delayedDraftWrite?.cancel()
 
-        if let syncer {
-            record(try await syncer.push(localText: snapshot))
+        if let syncer = connection?.syncer {
+            record(try await syncer.push(localText: snapshot), from: syncer)
 
             return
         }
@@ -181,6 +176,17 @@ final class NoteStore {
         if hasChangedSinceLastVersion {
             note.replaceHistory(with: try await note.folder.saveLocalVersion(snapshot))
         }
+    }
+
+    /// An empty repository first receives the history kept in git, so every
+    /// device shares one timeline. Returns the last commit it was sent.
+    private func sendHistoryKeptInGit(to remote: GitHubNote) async throws -> String? {
+        guard connection == nil, let historyKeptInGit = note.folder.gitHistory else { return nil }
+        guard try await remote.head(ifNoneMatch: nil) == .empty else { return nil }
+
+        return try await historyKeptInGit.push(
+            toGitHub: remote.repository, branch: remote.branch, token: remote.api.token
+        )
     }
 
     private func runQueued(
@@ -199,23 +205,24 @@ final class NoteStore {
         }
     }
 
-    private func makeSyncer(remote: any NoteRemote, state: SyncState) -> Syncer {
-        Syncer(folder: note.folder, remote: remote, state: state) { @MainActor [weak self] draftAtStart, mergedNote in
+    private func makeSyncer(remote: any NoteRemote, checkpoint: Checkpoint) -> Syncer {
+        let writeDraft: Syncer.DraftWriter = { @MainActor [weak self] draftAtStart, mergedNote in
             guard let self else { throw CancellationError() }
 
-            try adopt(mergedNote, keepingTypingSince: draftAtStart, syncedWith: state)
+            try adopt(mergedNote, keepingTypingSince: draftAtStart, syncedWith: checkpoint)
         }
+
+        return Syncer(folder: note.folder, remote: remote, checkpoint: checkpoint, writeDraft: writeDraft)
     }
 
     private func adopt(
-        _ mergedNote: String, keepingTypingSince draftAtStart: String, syncedWith syncerState: SyncState
+        _ mergedNote: String, keepingTypingSince draftAtStart: String, syncedWith syncerCheckpoint: Checkpoint
     ) throws {
-        let comesFromAnotherRepository = checkpoint.map { !$0.hasSameRemote(as: syncerState) } ?? false
+        let comesFromAnotherRepository = connection.map { !$0.checkpoint.hasSameRemote(as: syncerCheckpoint) } ?? false
 
         if comesFromAnotherRepository {
             // The syncer has already taken the old repository's checkpoint off the disk.
-            syncer = nil
-            checkpoint = nil
+            connection = nil
         }
 
         let noteWithTypingSince = LineMerge.merge(base: draftAtStart, ours: note.text, theirs: mergedNote)
@@ -224,17 +231,11 @@ final class NoteStore {
         note.replaceText(with: noteWithTypingSince)
     }
 
-    private func record(_ outcome: Syncer.Outcome) {
-        checkpoint = outcome.state
+    private func record(_ outcome: Syncer.Outcome, from syncer: Syncer) {
+        connection = (syncer, outcome.checkpoint)
 
         if let exchangedHistory = outcome.history {
             note.replaceHistory(with: exchangedHistory)
         }
-    }
-
-    private func destination(for repository: GitHubAPI.Repository) async throws -> RepositoryDestination {
-        let historyKeptInGit = syncer == nil ? note.folder.gitRepository : nil
-
-        return try await github.destination(for: repository, importingHistoryFrom: historyKeptInGit)
     }
 }

@@ -32,7 +32,7 @@ struct SyncerRaceTests {
         }
 
         #expect(await remote.putAttempts == 2)
-        #expect(try folder.readState()?.baseText == "base")
+        #expect(try folder.readCheckpoint()?.baseText == "base")
     }
 
     @Test("retrying after a failed upload still takes in the other device's edit")
@@ -48,8 +48,8 @@ struct SyncerRaceTests {
             try await device.push(localText: "base\nmac")
         }
 
-        let checkpointAfterFailure = try #require(try folder.readState())
-        let relaunchedDevice = Syncer(folder: folder, remote: remote, state: checkpointAfterFailure)
+        let checkpointAfterFailure = try #require(try folder.readCheckpoint())
+        let relaunchedDevice = Syncer(folder: folder, remote: remote, checkpoint: checkpointAfterFailure)
         _ = try await relaunchedDevice.push(localText: "base\nmac")
 
         #expect(checkpointAfterFailure.baseText == "base")

@@ -3,7 +3,7 @@ import Foundation
 import Testing
 @testable import RheiNote
 
-final class GitRepositoryTests {
+final class GitHistoryTests {
     private let root = FileManager.default.temporaryDirectory.appending(path: "rhei-git-\(UUID().uuidString)")
 
     deinit {
@@ -23,7 +23,7 @@ final class GitRepositoryTests {
             try git("-c", "user.name=Rhei", "-c", "user.email=rhei@localhost", "commit", "-q", "-m", "version")
         }
 
-        let versions = try await GitRepository(root: root).versions()
+        let versions = try await GitHistory(root: root).versions()
 
         #expect(versions.map(\.text) == committedNotes)
     }
