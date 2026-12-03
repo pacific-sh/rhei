@@ -1,49 +1,8 @@
 import Foundation
+import RheiNote
+import RheiSync
 import Testing
-import RheiCore
 @testable import Rhei
-
-/// One pause between checking the remote and receiving its reply, so the test
-/// can type, save or switch repositories at that exact point.
-private actor PausedRemote: NoteRemote {
-    /// Finishes when the first request has arrived.
-    let requested = AsyncStream<Void>.makeStream()
-    /// Finish it to let the first request through.
-    let resume = AsyncStream<Void>.makeStream()
-    private var isFirstRequest = true
-    private let incoming: String
-    private(set) var uploaded: String?
-    private var rejectsWrites = false
-
-    init(incoming: String = "base\nphone") {
-        self.incoming = incoming
-    }
-
-    func refuseWrites() { rejectsWrites = true }
-
-    func head(ifNoneMatch etag: String?) async -> RemoteHead {
-        if isFirstRequest {
-            isFirstRequest = false
-            requested.continuation.finish()
-            for await _ in resume.stream {}
-        }
-        return etag == "next" ? .unchanged : .at(commit: "next", etag: "next")
-    }
-
-    func file(at commit: String) -> RemoteFile? {
-        RemoteFile(text: incoming, blob: "blob")
-    }
-
-    func commits(after commit: String?) -> [RemoteCommit] {
-        [RemoteCommit(sha: "next", date: Date(timeIntervalSince1970: 0))]
-    }
-
-    func put(_ text: String, replacing blob: String?, date: Date) throws -> PushedCommit {
-        if rejectsWrites { throw URLError(.notConnectedToInternet) }
-        uploaded = text
-        return PushedCommit(commit: "uploaded", blob: "upload", date: date)
-    }
-}
 
 /// A suite is a class so that its folder is removed when a test ends.
 @MainActor
