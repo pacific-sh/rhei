@@ -1,4 +1,5 @@
 import Foundation
+import RheiGitHub
 import RheiNote
 import RheiSync
 import Testing
@@ -106,7 +107,7 @@ final class NoteSyncTests {
         }
 
         #expect(sync.connectedRepository == nil)
-        #expect(sync.errorMessage == "GitHub no longer accepts this login. Log in again.")
+        #expect(sync.errorMessage == GitHubError.loginRevoked.localizedDescription)
         #expect(try folder.readCheckpoint()?.baseText == "base")
         #expect(note.text == "base\ntyped")
         #expect(try folder.readNote() == "base\ntyped")

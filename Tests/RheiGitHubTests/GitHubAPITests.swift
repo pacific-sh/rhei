@@ -48,6 +48,19 @@ struct GitHubAPITests {
     @Test("a failure carries GitHub's status and message")
     func failureCarriesMessage() async {
         let api = GitHubAPI.answering { _ in
+            Reply(status: 403, body: #"{"message":"Resource not accessible"}"#)
+        }
+
+        let error = await #expect(throws: GitHubError.self) {
+            try await api.user()
+        }
+
+        #expect(error == .other(status: 403, message: "Resource not accessible"))
+    }
+
+    @Test("a token GitHub no longer accepts means the login was revoked")
+    func badCredentialsRevokeLogin() async {
+        let api = GitHubAPI.answering { _ in
             Reply(status: 401, body: #"{"message":"Bad credentials"}"#)
         }
 
@@ -55,7 +68,6 @@ struct GitHubAPITests {
             try await api.user()
         }
 
-        #expect(error?.status == 401)
-        #expect(error?.message == "Bad credentials")
+        #expect(error == .loginRevoked)
     }
 }

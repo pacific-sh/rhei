@@ -128,13 +128,13 @@ public struct GitHubNote: NoteRemote {
 
         do {
             return try await noteFile.write(text, replacing: blob, on: branch, by: author, at: date)
-        } catch let rejection as GitHubError where rejection.status == 409 || rejection.status == 422 {
+        } catch GitHubError.other(let status, let message) where status == 409 || status == 422 {
             // GitHub answers with these codes for permanent failures too.
             if try await noteChanged(since: blob) {
                 throw RemoteMoved()
             }
 
-            throw rejection
+            throw GitHubError.other(status: status, message: message)
         }
     }
 

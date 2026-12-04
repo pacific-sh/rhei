@@ -1,19 +1,26 @@
 import Foundation
 
-public struct GitHubError: LocalizedError, Sendable {
-    public let status: Int
-    public let message: String
+/// How GitHub turned a request down. A refusal Rhei acts on has its own
+/// case; any other keeps GitHub's status and message.
+public enum GitHubError: LocalizedError, Sendable, Equatable {
+    /// The token was revoked: by hand, or by GitHub keeping only an app's newest tokens.
+    case loginRevoked
+    case other(status: Int, message: String)
 
-    /// The token was revoked, by hand or by GitHub keeping only an app's newest tokens.
-    public var isLoginRevoked: Bool {
-        status == 401
+    init(status: Int, message: String) {
+        self = switch status {
+        case 401: .loginRevoked
+        default: .other(status: status, message: message)
+        }
     }
 
     public var errorDescription: String? {
-        if isLoginRevoked {
-            return "GitHub no longer accepts this login. Log in again."
-        }
+        switch self {
+        case .loginRevoked:
+            "GitHub no longer accepts this login. Log in again."
 
-        return "GitHub: \(message) (\(status))"
+        case .other(let status, let message):
+            "GitHub: \(message) (\(status))"
+        }
     }
 }

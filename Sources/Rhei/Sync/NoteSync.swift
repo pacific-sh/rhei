@@ -123,11 +123,12 @@ final class NoteSync {
         try await switching.value
     }
 
-    /// Logging in again goes on syncing from the last checkpoint, which a
-    /// logout or a revoked token leaves on the disk.
+    /// Sync goes on from the last checkpoint, which a logout or a revoked
+    /// login leaves on the disk.
     func logIn(with code: DeviceLogin.Code) async throws {
         try await github.signIn(with: code)
-        await reconnectToLastRepository()
+
+        await connectToLastSyncedRepository()
     }
 
     func logOut() async throws {
@@ -148,7 +149,7 @@ final class NoteSync {
         }
     }
 
-    private func reconnectToLastRepository() async {
+    private func connectToLastSyncedRepository() async {
         do {
             guard let lastCheckpoint = try note.folder.readCheckpoint() else { return }
 
@@ -163,7 +164,7 @@ final class NoteSync {
     }
 
     private func forgetLoginIfRevoked(by error: any Error) {
-        guard let rejection = error as? GitHubError, rejection.isLoginRevoked else { return }
+        guard error as? GitHubError == .loginRevoked else { return }
 
         forgetLogin()
     }
