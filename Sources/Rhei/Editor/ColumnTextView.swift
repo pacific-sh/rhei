@@ -106,11 +106,18 @@ final class ColumnTextView: NSTextView {
         addCursorRect(textArea, cursor: .iBeam)
     }
 
+    /// The cursor rect sets the I-beam only as the pointer crosses into the
+    /// text, so an arrow that comes back meanwhile, as it can after
+    /// switching windows, would stay until the pointer left the text.
     override func mouseMoved(with event: NSEvent) {
         if isOverHeaderOrFooter(event) {
             NSCursor.arrow.set()
         } else {
             super.mouseMoved(with: event)
+
+            if isTextUnderPointer(event) {
+                NSCursor.iBeam.set()
+            }
         }
     }
 
@@ -130,5 +137,19 @@ final class ColumnTextView: NSTextView {
         let isOverFooter = pointerHeight < footerHeight
 
         return isOverHeader || isOverFooter
+    }
+
+    /// The timeline, the search and "Back to now" float over the text. Off
+    /// the column, a hit lands on the clip view rather than the text view.
+    private func isTextUnderPointer(_ event: NSEvent) -> Bool {
+        guard let scrollView = enclosingScrollView,
+              let contentView = window?.contentView,
+              let frameView = contentView.superview
+        else { return false }
+
+        let isOverTextView = bounds.contains(convert(event.locationInWindow, from: nil))
+        let viewUnderPointer = contentView.hitTest(frameView.convert(event.locationInWindow, from: nil))
+
+        return isOverTextView && viewUnderPointer?.isDescendant(of: scrollView) == true
     }
 }
