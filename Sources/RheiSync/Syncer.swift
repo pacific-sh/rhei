@@ -38,11 +38,15 @@ public actor Syncer {
     }
 
     public func connect(localText: String) async throws -> Outcome {
+        let previousCheckpoint = try folder.readCheckpoint()
+
+        if let previousCheckpoint, previousCheckpoint.hasSameRemote(as: checkpoint) {
+            return try await resume(from: previousCheckpoint, localText: localText)
+        }
+
         let change = try await retryingOnceIfRemoteMoved {
             try await exchange.opening(draft: localText)
         }
-
-        let previousCheckpoint = try folder.readCheckpoint()
 
         return try await persist(change, draftAtStart: localText, replacing: previousCheckpoint)
     }
@@ -76,6 +80,18 @@ public actor Syncer {
         }
 
         return try await persist(change, draftAtStart: localText)
+    }
+
+    /// This device and the repository already agreed on a version, so what
+    /// was typed since is merged with the repository's note, not replaced by it.
+    private func resume(from agreedCheckpoint: Checkpoint, localText: String) async throws -> Outcome {
+        var agreedWithCurrentAuthor = agreedCheckpoint
+        agreedWithCurrentAuthor.authorName = checkpoint.authorName
+        agreedWithCurrentAuthor.authorEmail = checkpoint.authorEmail
+
+        checkpoint = agreedWithCurrentAuthor
+
+        return try await push(localText: localText)
     }
 
     private func incomingChange(to draft: String) async throws -> SyncChange? {

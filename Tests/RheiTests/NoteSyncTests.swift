@@ -14,7 +14,7 @@ final class NoteSyncTests {
     }
 
     /// The note is "base", saved once and agreed with the repository.
-    private func noteAndSync(connectedTo remote: PausedRemote) async throws -> (note: Note, sync: NoteSync) {
+    private func noteAndSync(connectedTo remote: any NoteRemote) async throws -> (note: Note, sync: NoteSync) {
         var checkpoint = Checkpoint(repository: "old/notes", branch: "main")
         checkpoint.baseCommit = "old"
         checkpoint.baseText = "base"
@@ -92,8 +92,24 @@ final class NoteSyncTests {
         await pull.value
 
         #expect(sync.connectedRepository == nil)
-        #expect(try folder.readCheckpoint() == nil)
+        #expect(try folder.readCheckpoint()?.baseText == "base\nphone")
         #expect(note.text == "base\nphone")
+    }
+
+    @Test("a revoked login disconnects, and keeps the checkpoint and the typing")
+    func revokedLoginKeepsCheckpoint() async throws {
+        let (note, sync) = try await noteAndSync(connectedTo: RevokedLoginRemote())
+        sync.noteChanged(to: "base\ntyped")
+
+        await #expect(throws: (any Error).self) {
+            try await sync.saveNow().value
+        }
+
+        #expect(sync.connectedRepository == nil)
+        #expect(sync.errorMessage == "GitHub no longer accepts this login. Log in again.")
+        #expect(try folder.readCheckpoint()?.baseText == "base")
+        #expect(note.text == "base\ntyped")
+        #expect(try folder.readNote() == "base\ntyped")
     }
 
     @Test("a version that could not be written is saved by the next save")

@@ -123,15 +123,54 @@ final class NoteSync {
         try await switching.value
     }
 
+    /// Logging in again goes on syncing from the last checkpoint, which a
+    /// logout or a revoked token leaves on the disk.
+    func logIn(with code: DeviceLogin.Code) async throws {
+        try await github.signIn(with: code)
+        await reconnectToLastRepository()
+    }
+
     func logOut() async throws {
         let loggingOut = runQueued {
-            try self.note.folder.removeCheckpoint()
-
-            self.connection = nil
-            self.github.signOut()
+            self.forgetLogin()
         }
 
         try await loggingOut.value
+    }
+
+    func loadRepositories() async throws {
+        do {
+            try await github.loadRepositories()
+        } catch {
+            forgetLoginIfRevoked(by: error)
+
+            throw error
+        }
+    }
+
+    private func reconnectToLastRepository() async {
+        do {
+            guard let lastCheckpoint = try note.folder.readCheckpoint() else { return }
+
+            let lastRepository = GitHubAPI.Repository(
+                fullName: lastCheckpoint.repository, defaultBranch: lastCheckpoint.branch
+            )
+
+            try await connect(to: lastRepository)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func forgetLoginIfRevoked(by error: any Error) {
+        guard let rejection = error as? GitHubError, rejection.isLoginRevoked else { return }
+
+        forgetLogin()
+    }
+
+    private func forgetLogin() {
+        connection = nil
+        github.signOut()
     }
 
     private func reconnectToSavedRepository() throws {
@@ -186,6 +225,7 @@ final class NoteSync {
                 self.errorMessage = nil
             } catch {
                 self.errorMessage = error.localizedDescription
+                self.forgetLoginIfRevoked(by: error)
 
                 throw error
             }

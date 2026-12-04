@@ -83,7 +83,7 @@ struct SyncSettings: View {
 
     private func loadRepositories() async {
         do {
-            try await sync.github.loadRepositories()
+            try await sync.loadRepositories()
         } catch {
             guard !Task.isCancelled else { return }
 
@@ -105,7 +105,7 @@ struct SyncSettings: View {
             defer { loginCode = nil }
 
             NSWorkspace.shared.open(code.verificationURL)
-            try await sync.github.signIn(with: code)
+            try await sync.logIn(with: code)
             NSApp.activate()
         }
     }
