@@ -58,12 +58,11 @@ struct GitHubNoteWritingTests {
             return Reply(body: #"{"sha":"same","encoding":"base64","content":""}"#)
         }
 
-        let error = await #expect(throws: GitHubError.self) {
+        let error = await #expect(throws: RemoteError.self) {
             try await remote.put("edited", replacing: "same", date: .now)
         }
 
-        #expect(error?.status == 422)
-        #expect(error?.message == "Invalid committer")
+        #expect(error == .other(status: 422, message: "Invalid committer"))
     }
 
     @Test("a rejected write means the remote moved when the note is no longer the one read")

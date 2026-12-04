@@ -54,6 +54,31 @@ struct SyncerConnectTests {
         #expect(await repositoryWithoutNote.text == "unsaved draft")
     }
 
+    @Test("connecting again to the repository last synced with keeps what was typed since")
+    func reconnectingKeepsTyping() async throws {
+        let remote = FakeRemote()
+        let folder = try devices.folder()
+        _ = try await devices.syncer(folder, remote).connect(localText: "list")
+
+        let outcome = try await devices.syncer(folder, remote).connect(localText: "list\n\ntyped while logged out")
+
+        #expect(outcome.text == "list\n\ntyped while logged out")
+        #expect(await remote.text == outcome.text)
+    }
+
+    @Test("connecting again to the repository last synced with merges both sides' edits")
+    func reconnectingMerges() async throws {
+        let remote = FakeRemote()
+        let folder = try devices.folder()
+        _ = try await devices.syncer(folder, remote).connect(localText: "list")
+        await remote.pushFromElsewhere("list\n\nfrom phone")
+
+        let outcome = try await devices.syncer(folder, remote).connect(localText: "list\n\ntyped while logged out")
+
+        #expect(outcome.text.contains("from phone") && outcome.text.contains("typed while logged out"))
+        #expect(await remote.text == outcome.text)
+    }
+
     @Test("coming back to a repository restores its note")
     func reconnectingRestoresNote() async throws {
         let folder = try devices.folder()
