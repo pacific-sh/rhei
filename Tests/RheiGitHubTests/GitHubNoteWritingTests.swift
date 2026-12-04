@@ -58,7 +58,7 @@ struct GitHubNoteWritingTests {
             return Reply(body: #"{"sha":"same","encoding":"base64","content":""}"#)
         }
 
-        let error = await #expect(throws: GitHubError.self) {
+        let error = await #expect(throws: RemoteError.self) {
             try await remote.put("edited", replacing: "same", date: .now)
         }
 

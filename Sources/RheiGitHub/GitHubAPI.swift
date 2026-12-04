@@ -1,4 +1,5 @@
 import Foundation
+import RheiSync
 
 public struct GitHubAPI: Sendable {
     typealias Transport = @Sendable (URLRequest) async throws -> (Data, URLResponse)
@@ -69,10 +70,19 @@ public struct GitHubAPI: Sendable {
         let isNotModified = status == 304
 
         guard isSuccess || isNotModified || expectedFailures.contains(status) else {
-            throw GitHubError(status: status, message: failureMessage(in: data, status: status))
+            throw refusal(status: status, data: data)
         }
 
         return Response(data: data, status: status, etag: httpResponse.value(forHTTPHeaderField: "ETag"))
+    }
+
+    private func refusal(status: Int, data: Data) -> RemoteError {
+        let badCredentials = 401
+
+        return switch status {
+        case badCredentials: .loginRevoked
+        default: .other(status: status, message: failureMessage(in: data, status: status))
+        }
     }
 
     private func failureMessage(in data: Data, status: Int) -> String {

@@ -27,6 +27,6 @@ let package = Package(
         .testTarget(name: "RheiNoteTests", dependencies: ["RheiNote"]),
         .testTarget(name: "RheiSyncTests", dependencies: ["RheiNote", "RheiSync"]),
         .testTarget(name: "RheiGitHubTests", dependencies: ["RheiSync", "RheiGitHub"]),
-        .testTarget(name: "RheiTests", dependencies: ["Rhei", "RheiNote", "RheiSync", "RheiGitHub"]),
+        .testTarget(name: "RheiTests", dependencies: ["Rhei", "RheiNote", "RheiSync"]),
     ]
 )

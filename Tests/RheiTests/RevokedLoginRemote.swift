@@ -1,21 +1,20 @@
 import Foundation
-import RheiGitHub
 import RheiSync
 
 struct RevokedLoginRemote: NoteRemote {
     func head(ifNoneMatch etag: String?) throws -> RemoteHead {
-        throw GitHubError.loginRevoked
+        throw RemoteError.loginRevoked
     }
 
     func file(at commit: String) throws -> RemoteFile? {
-        throw GitHubError.loginRevoked
+        throw RemoteError.loginRevoked
     }
 
     func commits(after commit: String?) throws -> [RemoteCommit] {
-        throw GitHubError.loginRevoked
+        throw RemoteError.loginRevoked
     }
 
     func put(_ text: String, replacing blob: String?, date: Date) throws -> PushedCommit {
-        throw GitHubError.loginRevoked
+        throw RemoteError.loginRevoked
     }
 }

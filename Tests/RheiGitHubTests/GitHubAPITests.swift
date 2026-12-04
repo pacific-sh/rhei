@@ -1,4 +1,5 @@
 import Foundation
+import RheiSync
 import Testing
 @testable import RheiGitHub
 
@@ -51,7 +52,7 @@ struct GitHubAPITests {
             Reply(status: 403, body: #"{"message":"Resource not accessible"}"#)
         }
 
-        let error = await #expect(throws: GitHubError.self) {
+        let error = await #expect(throws: RemoteError.self) {
             try await api.user()
         }
 
@@ -64,7 +65,7 @@ struct GitHubAPITests {
             Reply(status: 401, body: #"{"message":"Bad credentials"}"#)
         }
 
-        let error = await #expect(throws: GitHubError.self) {
+        let error = await #expect(throws: RemoteError.self) {
             try await api.user()
         }
 

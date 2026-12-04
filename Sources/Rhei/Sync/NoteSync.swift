@@ -162,7 +162,7 @@ final class NoteSync {
     }
 
     private func forgetLoginIfRevoked(by error: any Error) {
-        guard error as? GitHubError == .loginRevoked else { return }
+        guard error as? RemoteError == .loginRevoked else { return }
 
         forgetLogin()
     }
