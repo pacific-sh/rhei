@@ -92,15 +92,14 @@ final class ColumnTextView: NSTextView {
         }
     }
 
-    /// A past day is read-only, with "Back to now" in its bottom margin.
-    private var footerHeight: CGFloat {
+    private var backToNowHeight: CGFloat {
         isEditable ? 0 : Style.topMargin
     }
 
     private var textArea: NSRect {
         visibleRect
             .divided(atDistance: Style.headerHeight, from: .minYEdge).remainder
-            .divided(atDistance: footerHeight, from: .maxYEdge).remainder
+            .divided(atDistance: backToNowHeight, from: .maxYEdge).remainder
             .divided(atDistance: Style.timelineWidth, from: .maxXEdge).remainder
     }
 
@@ -108,7 +107,6 @@ final class ColumnTextView: NSTextView {
         addCursorRect(textArea, cursor: .iBeam)
     }
 
-    /// The cursor rect alone leaves an arrow over the text after switching windows.
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
 
@@ -127,7 +125,6 @@ final class ColumnTextView: NSTextView {
         return isUncovered(at: event) ? .iBeam : nil
     }
 
-    /// Beside the column, the hit lands on the clip view rather than the text view.
     private func isUncovered(at event: NSEvent) -> Bool {
         guard let scrollView = enclosingScrollView else { return false }
 
