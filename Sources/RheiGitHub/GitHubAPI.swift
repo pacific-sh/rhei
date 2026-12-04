@@ -1,7 +1,8 @@
 import Foundation
 import RheiSync
 
-public struct GitHubAPI: Sendable {
+public actor GitHubAPI {
+    public typealias CredentialsSaver = @Sendable (Credentials) throws -> Void
     typealias Transport = @Sendable (URLRequest) async throws -> (Data, URLResponse)
 
     enum Method: String {
@@ -20,18 +21,27 @@ public struct GitHubAPI: Sendable {
         }
     }
 
-    public let token: String
+    private static let badCredentials = 401
 
+    private var credentials: Credentials
+    private var renewal: Task<Credentials, any Error>?
+
+    private let saveRenewed: CredentialsSaver
     private let transport: Transport
 
-    public init(token: String) {
-        self.init(token: token) { request in
+    public init(credentials: Credentials, saveRenewed: @escaping CredentialsSaver) {
+        self.init(credentials: credentials, saveRenewed: saveRenewed) { request in
             try await URLSession.shared.data(for: request)
         }
     }
 
-    init(token: String, transport: @escaping Transport) {
-        self.token = token
+    init(
+        credentials: Credentials,
+        saveRenewed: @escaping CredentialsSaver = { _ in },
+        transport: @escaping Transport
+    ) {
+        self.credentials = credentials
+        self.saveRenewed = saveRenewed
         self.transport = transport
     }
 
@@ -39,14 +49,13 @@ public struct GitHubAPI: Sendable {
         _ path: String,
         method: Method = .get,
         query: [String: String] = [:],
-        body: (any Encodable)? = nil,
+        body: (any Encodable & Sendable)? = nil,
         headers: [String: String] = [:],
         acceptingStatuses expectedFailures: Set<Int> = []
     ) async throws -> Response {
         var request = URLRequest(url: try url(path, query: query))
         request.httpMethod = method.rawValue
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
 
@@ -59,10 +68,14 @@ public struct GitHubAPI: Sendable {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
 
-        let (data, urlResponse) = try await transport(request)
+        let sentCredentials = credentials
+        var (data, httpResponse) = try await exchange(request, signedWith: sentCredentials)
+        let tokenHasExpired = httpResponse.statusCode == Self.badCredentials
 
-        guard let httpResponse = urlResponse as? HTTPURLResponse else {
-            throw URLError(.badServerResponse)
+        if tokenHasExpired {
+            let renewed = try await renewed(replacing: sentCredentials)
+
+            (data, httpResponse) = try await exchange(request, signedWith: renewed)
         }
 
         let status = httpResponse.statusCode
@@ -76,11 +89,53 @@ public struct GitHubAPI: Sendable {
         return Response(data: data, status: status, etag: httpResponse.value(forHTTPHeaderField: "ETag"))
     }
 
-    private func refusal(status: Int, data: Data) -> RemoteError {
-        let badCredentials = 401
+    private func exchange(
+        _ request: URLRequest, signedWith credentials: Credentials
+    ) async throws -> (Data, HTTPURLResponse) {
+        var signedRequest = request
+        signedRequest.setValue("Bearer \(credentials.accessToken)", forHTTPHeaderField: "Authorization")
 
-        return switch status {
-        case badCredentials: .loginRevoked
+        let (data, response) = try await transport(signedRequest)
+
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw URLError(.badServerResponse)
+        }
+
+        return (data, httpResponse)
+    }
+
+    /// GitHub takes each refresh token once: requests that find the access
+    /// token expired together wait for one renewal, and the next launch
+    /// starts from the credentials it saved.
+    private func renewed(replacing expired: Credentials) async throws -> Credentials {
+        let isAlreadyRenewed = credentials != expired
+
+        if isAlreadyRenewed {
+            return credentials
+        }
+
+        if let renewal {
+            return try await renewal.value
+        }
+
+        guard let refreshToken = expired.refreshToken else {
+            throw RemoteError.loginRevoked
+        }
+
+        let renewal = Task { [transport] in try await DeviceLogin.refresh(refreshToken, over: transport) }
+        self.renewal = renewal
+
+        defer { self.renewal = nil }
+
+        credentials = try await renewal.value
+        try saveRenewed(credentials)
+
+        return credentials
+    }
+
+    private func refusal(status: Int, data: Data) -> RemoteError {
+        switch status {
+        case Self.badCredentials: .loginRevoked
         default: .other(status: status, message: failureMessage(in: data, status: status))
         }
     }

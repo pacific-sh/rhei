@@ -37,7 +37,7 @@ final class NoteSync {
             try await note.load()
             showNote()
 
-            try reconnectToSavedRepository()
+            try restoreSavedConnection()
             try await saveNow().value
         } catch {
             errorMessage = error.localizedDescription
@@ -172,7 +172,7 @@ final class NoteSync {
         github.signOut()
     }
 
-    private func reconnectToSavedRepository() throws {
+    private func restoreSavedConnection() throws {
         github.restoreSavedLogin()
 
         guard let api = github.api, let savedCheckpoint = try note.folder.readCheckpoint() else { return }

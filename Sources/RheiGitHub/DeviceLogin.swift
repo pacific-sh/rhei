@@ -1,7 +1,8 @@
 import Foundation
+import RheiSync
 
 /// Signing in with a code typed on github.com: the same on the Mac and the
-/// iPhone, and no secret in the app.
+/// iPhone, and no secret in the app, not even to refresh the login.
 public enum DeviceLogin {
     public struct Code: Sendable {
         public let userCode: String
@@ -18,7 +19,7 @@ public enum DeviceLogin {
     }
 
     enum Answer: Equatable {
-        case token(String)
+        case signedIn(Credentials)
         case pending
         case slowDown
         case failed(String)
@@ -35,7 +36,7 @@ public enum DeviceLogin {
         return try code(from: reply)
     }
 
-    public static func waitForToken(_ code: Code) async throws -> String {
+    public static func waitForCredentials(_ code: Code) async throws -> Credentials {
         var pollingInterval = code.pollingInterval
 
         while true {
@@ -48,8 +49,8 @@ public enum DeviceLogin {
             ])
 
             switch answer(from: reply) {
-            case .token(let token):
-                return token
+            case .signedIn(let credentials):
+                return credentials
 
             case .pending:
                 continue
@@ -61,6 +62,27 @@ public enum DeviceLogin {
                 throw Failure(message: message)
             }
         }
+    }
+
+    static func refresh(_ refreshToken: String, over transport: GitHubAPI.Transport) async throws -> Credentials {
+        let request = try formRequest(GitHubApp.accessTokenURL, [
+            "client_id": GitHubApp.clientID,
+            "grant_type": GitHubApp.refreshTokenGrantType,
+            "refresh_token": refreshToken,
+        ])
+
+        let (reply, response) = try await transport(request)
+        let isAnswered = (response as? HTTPURLResponse)?.statusCode == 200
+
+        guard isAnswered else {
+            throw URLError(.badServerResponse)
+        }
+
+        guard case .signedIn(let renewed) = answer(from: reply) else {
+            throw RemoteError.loginRevoked
+        }
+
+        return renewed
     }
 
     static func code(from reply: Data) throws -> Code {
@@ -84,14 +106,15 @@ public enum DeviceLogin {
     static func answer(from reply: Data) -> Answer {
         struct Reply: Decodable {
             let accessToken: String?
+            let refreshToken: String?
             let error: String?
             let errorDescription: String?
         }
 
         let decoded = try? JSONDecoder.github.decode(Reply.self, from: reply)
 
-        if let token = decoded?.accessToken {
-            return .token(token)
+        if let accessToken = decoded?.accessToken {
+            return .signedIn(Credentials(accessToken: accessToken, refreshToken: decoded?.refreshToken))
         }
 
         return switch decoded?.error {
@@ -102,6 +125,12 @@ public enum DeviceLogin {
     }
 
     private static func post(_ address: String, _ fields: [String: String]) async throws -> Data {
+        let (reply, _) = try await URLSession.shared.data(for: try formRequest(address, fields))
+
+        return reply
+    }
+
+    private static func formRequest(_ address: String, _ fields: [String: String]) throws -> URLRequest {
         guard let url = URL(string: address) else {
             throw URLError(.badURL)
         }
@@ -115,8 +144,6 @@ public enum DeviceLogin {
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.httpBody = Data((form.percentEncodedQuery ?? "").utf8)
 
-        let (reply, _) = try await URLSession.shared.data(for: request)
-
-        return reply
+        return request
     }
 }

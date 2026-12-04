@@ -93,7 +93,7 @@ struct GitHubNoteReadingTests {
     @Test("before the first sync nothing is agreed, and the commits will carry the note's author")
     func checkpointBeforeFirstSync() {
         let remote = GitHubNote(
-            api: GitHubAPI(token: "test"),
+            api: .answering { _ in Reply() },
             repository: "example/notes",
             branch: "main",
             authorName: "Ada",

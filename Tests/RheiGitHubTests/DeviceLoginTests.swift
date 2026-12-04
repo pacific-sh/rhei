@@ -21,13 +21,21 @@ struct DeviceLoginTests {
     @Test("while it waits for the code, GitHub answers with a token, a reason to wait, or a failure", arguments: zip(
         [
             #"{"access_token":"gho_16C7e42F292c6912E7710c838347Ae178B4a","token_type":"bearer","scope":"repo"}"#,
+            #"{"access_token":"gho_16C7e42F292c6912E7710c838347Ae178B4a","expires_in":28800,"refresh_token":"ghr_1B4a2e77838347a7E420ce178F2E7c6912E169246c34E1ccbF66C46812d16D5B1A9Dc86A1498","refresh_token_expires_in":15897600,"scope":"repo","token_type":"bearer"}"#,
             #"{"error":"authorization_pending","error_description":"The authorization request is still pending."}"#,
             #"{"error":"slow_down","error_description":"Too many requests have been made.","interval":10}"#,
             #"{"error":"expired_token","error_description":"The device code has expired."}"#,
             "<html>Bad Gateway</html>",
         ],
         [
-            DeviceLogin.Answer.token("gho_16C7e42F292c6912E7710c838347Ae178B4a"),
+            DeviceLogin.Answer.signedIn(Credentials(
+                accessToken: "gho_16C7e42F292c6912E7710c838347Ae178B4a",
+                refreshToken: nil
+            )),
+            .signedIn(Credentials(
+                accessToken: "gho_16C7e42F292c6912E7710c838347Ae178B4a",
+                refreshToken: "ghr_1B4a2e77838347a7E420ce178F2E7c6912E169246c34E1ccbF66C46812d16D5B1A9Dc86A1498"
+            )),
             .pending,
             .slowDown,
             .failed("The device code has expired."),

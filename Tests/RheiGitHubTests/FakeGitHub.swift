@@ -10,8 +10,12 @@ struct Reply {
 }
 
 extension GitHubAPI {
-    static func answering(_ respond: @escaping @Sendable (URLRequest) throws -> Reply) -> GitHubAPI {
-        GitHubAPI(token: "test") { request in
+    static func answering(
+        as credentials: Credentials = Credentials(accessToken: "test", refreshToken: nil),
+        saveRenewed: @escaping CredentialsSaver = { _ in },
+        _ respond: @escaping @Sendable (URLRequest) throws -> Reply
+    ) -> GitHubAPI {
+        GitHubAPI(credentials: credentials, saveRenewed: saveRenewed) { request in
             let reply = try respond(request)
 
             let response = HTTPURLResponse(
