@@ -92,64 +92,45 @@ final class ColumnTextView: NSTextView {
         }
     }
 
-    /// On a past day the bottom margin holds "Back to now", so the pointer
-    /// is an arrow there, as it is in the header that moves the window.
+    /// A past day is read-only, with "Back to now" in its bottom margin.
     private var footerHeight: CGFloat {
         isEditable ? 0 : Style.topMargin
     }
 
-    override func resetCursorRects() {
-        var textArea = visibleRect
-        textArea.origin.y += Style.headerHeight
-        textArea.size.height = max(0, textArea.height - Style.headerHeight - footerHeight)
+    private var textArea: NSRect {
+        visibleRect
+            .divided(atDistance: Style.headerHeight, from: .minYEdge).remainder
+            .divided(atDistance: footerHeight, from: .maxYEdge).remainder
+            .divided(atDistance: Style.timelineWidth, from: .maxXEdge).remainder
+    }
 
+    override func resetCursorRects() {
         addCursorRect(textArea, cursor: .iBeam)
     }
 
-    /// The cursor rect sets the I-beam only as the pointer crosses into the
-    /// text, so an arrow that comes back meanwhile, as it can after
-    /// switching windows, would stay until the pointer left the text.
+    /// The cursor rect alone leaves an arrow over the text after switching windows.
     override func mouseMoved(with event: NSEvent) {
-        if isOverHeaderOrFooter(event) {
-            NSCursor.arrow.set()
-        } else {
-            super.mouseMoved(with: event)
+        super.mouseMoved(with: event)
 
-            if isTextUnderPointer(event) {
-                NSCursor.iBeam.set()
-            }
-        }
+        cursor(at: event)?.set()
     }
 
     override func cursorUpdate(with event: NSEvent) {
-        if isOverHeaderOrFooter(event) {
-            NSCursor.arrow.set()
-        } else {
-            super.cursorUpdate(with: event)
-        }
+        cursor(at: event)?.set()
     }
 
-    private func isOverHeaderOrFooter(_ event: NSEvent) -> Bool {
-        guard let window else { return false }
+    private func cursor(at event: NSEvent) -> NSCursor? {
+        let pointer = convert(event.locationInWindow, from: nil)
 
-        let pointerHeight = event.locationInWindow.y
-        let isOverHeader = window.frame.height - pointerHeight < Style.headerHeight
-        let isOverFooter = pointerHeight < footerHeight
+        guard textArea.contains(pointer) else { return .arrow }
 
-        return isOverHeader || isOverFooter
+        return isUncovered(at: event) ? .iBeam : nil
     }
 
-    /// The timeline, the search and "Back to now" float over the text. Off
-    /// the column, a hit lands on the clip view rather than the text view.
-    private func isTextUnderPointer(_ event: NSEvent) -> Bool {
-        guard let scrollView = enclosingScrollView,
-              let contentView = window?.contentView,
-              let frameView = contentView.superview
-        else { return false }
+    /// Beside the column, the hit lands on the clip view rather than the text view.
+    private func isUncovered(at event: NSEvent) -> Bool {
+        guard let scrollView = enclosingScrollView else { return false }
 
-        let isOverTextView = bounds.contains(convert(event.locationInWindow, from: nil))
-        let viewUnderPointer = contentView.hitTest(frameView.convert(event.locationInWindow, from: nil))
-
-        return isOverTextView && viewUnderPointer?.isDescendant(of: scrollView) == true
+        return window?.contentView?.hitTest(event.locationInWindow)?.isDescendant(of: scrollView) == true
     }
 }

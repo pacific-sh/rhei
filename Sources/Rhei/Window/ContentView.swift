@@ -1,8 +1,6 @@
 import SwiftUI
 
 struct ContentView: View {
-    private static let timelineWidth: CGFloat = 40
-
     let note: Note
     let sync: NoteSync
     let navigation: Navigation
@@ -28,7 +26,7 @@ struct ContentView: View {
         }
         .overlay(alignment: .trailing) {
             TimelineRail(note: note, navigation: navigation)
-                .frame(width: Self.timelineWidth)
+                .frame(width: Style.timelineWidth)
         }
         .overlay(alignment: .top) {
             EdgeFade(edge: .top)
