@@ -2,7 +2,6 @@ import Foundation
 import RheiGitHub
 import RheiSync
 
-/// GitHub after the token was revoked: every request is turned away.
 struct RevokedLoginRemote: NoteRemote {
     func head(ifNoneMatch etag: String?) throws -> RemoteHead {
         throw GitHubError.loginRevoked

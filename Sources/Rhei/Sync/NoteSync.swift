@@ -123,8 +123,6 @@ final class NoteSync {
         try await switching.value
     }
 
-    /// Sync goes on from the last checkpoint, which a logout or a revoked
-    /// login leaves on the disk.
     func logIn(with code: DeviceLogin.Code) async throws {
         try await github.signIn(with: code)
 

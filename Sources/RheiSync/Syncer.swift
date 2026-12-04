@@ -82,8 +82,6 @@ public actor Syncer {
         return try await persist(change, draftAtStart: localText)
     }
 
-    /// This device and the repository already agreed on a version, so what
-    /// was typed since is merged with the repository's note, not replaced by it.
     private func resume(from agreedCheckpoint: Checkpoint, localText: String) async throws -> Outcome {
         var agreedWithCurrentAuthor = agreedCheckpoint
         agreedWithCurrentAuthor.authorName = checkpoint.authorName
