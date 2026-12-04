@@ -11,6 +11,7 @@ enum Style {
     static let minSideMargin: CGFloat = 40
     static let topMargin: CGFloat = 48
     static let headerHeight: CGFloat = 38
+    static let timelineWidth: CGFloat = 40
 
     static let background = dynamicColor(light: 0xFAFAF8, dark: 0x191918)
     static let text = dynamicColor(light: 0x1E1E1C, dark: 0xE4E2DD)

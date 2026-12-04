@@ -92,43 +92,42 @@ final class ColumnTextView: NSTextView {
         }
     }
 
-    /// On a past day the bottom margin holds "Back to now", so the pointer
-    /// is an arrow there, as it is in the header that moves the window.
-    private var footerHeight: CGFloat {
+    private var backToNowHeight: CGFloat {
         isEditable ? 0 : Style.topMargin
     }
 
-    override func resetCursorRects() {
-        var textArea = visibleRect
-        textArea.origin.y += Style.headerHeight
-        textArea.size.height = max(0, textArea.height - Style.headerHeight - footerHeight)
+    private var textArea: NSRect {
+        visibleRect
+            .divided(atDistance: Style.headerHeight, from: .minYEdge).remainder
+            .divided(atDistance: backToNowHeight, from: .maxYEdge).remainder
+            .divided(atDistance: Style.timelineWidth, from: .maxXEdge).remainder
+    }
 
+    override func resetCursorRects() {
         addCursorRect(textArea, cursor: .iBeam)
     }
 
     override func mouseMoved(with event: NSEvent) {
-        if isOverHeaderOrFooter(event) {
-            NSCursor.arrow.set()
-        } else {
-            super.mouseMoved(with: event)
-        }
+        super.mouseMoved(with: event)
+
+        cursor(at: event)?.set()
     }
 
     override func cursorUpdate(with event: NSEvent) {
-        if isOverHeaderOrFooter(event) {
-            NSCursor.arrow.set()
-        } else {
-            super.cursorUpdate(with: event)
-        }
+        cursor(at: event)?.set()
     }
 
-    private func isOverHeaderOrFooter(_ event: NSEvent) -> Bool {
-        guard let window else { return false }
+    private func cursor(at event: NSEvent) -> NSCursor? {
+        let pointer = convert(event.locationInWindow, from: nil)
 
-        let pointerHeight = event.locationInWindow.y
-        let isOverHeader = window.frame.height - pointerHeight < Style.headerHeight
-        let isOverFooter = pointerHeight < footerHeight
+        guard textArea.contains(pointer) else { return .arrow }
 
-        return isOverHeader || isOverFooter
+        return isUncovered(at: event) ? .iBeam : nil
+    }
+
+    private func isUncovered(at event: NSEvent) -> Bool {
+        guard let scrollView = enclosingScrollView else { return false }
+
+        return window?.contentView?.hitTest(event.locationInWindow)?.isDescendant(of: scrollView) == true
     }
 }
