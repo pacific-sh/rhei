@@ -13,7 +13,8 @@ struct GitHubReadTests {
 
     @Test("reads the head, the note and its commits", .enabled(if: token != nil && repositoryName != nil))
     func readsRepository() async throws {
-        let api = GitHubAPI(token: try #require(Self.token))
+        let credentials = Credentials(accessToken: try #require(Self.token), refreshToken: nil)
+        let api = GitHubAPI(credentials: credentials, saveRenewed: { _ in })
         let user = try await api.user()
         let ownedRepositories = try await api.ownedRepositoriesMostRecentFirst()
         let repository = try #require(ownedRepositories.first { $0.fullName == Self.repositoryName })

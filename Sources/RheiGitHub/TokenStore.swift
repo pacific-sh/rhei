@@ -10,16 +10,40 @@ public enum TokenStore {
         }
     }
 
-    private static var tokenItem: [String: Any] {
+    private static let accessTokenAccount = "token"
+    private static let refreshTokenAccount = "refreshToken"
+
+    public static func load() -> Credentials? {
+        guard let accessToken = read(accessTokenAccount) else { return nil }
+
+        return Credentials(accessToken: accessToken, refreshToken: read(refreshTokenAccount))
+    }
+
+    public static func save(_ credentials: Credentials) throws {
+        delete()
+
+        try add(credentials.accessToken, as: accessTokenAccount)
+
+        if let refreshToken = credentials.refreshToken {
+            try add(refreshToken, as: refreshTokenAccount)
+        }
+    }
+
+    public static func delete() {
+        SecItemDelete(item(accessTokenAccount) as CFDictionary)
+        SecItemDelete(item(refreshTokenAccount) as CFDictionary)
+    }
+
+    private static func item(_ account: String) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "app.rhei.github",
-            kSecAttrAccount as String: "token",
+            kSecAttrAccount as String: account,
         ]
     }
 
-    public static func load() -> String? {
-        let search = tokenItem.merging([
+    private static func read(_ account: String) -> String? {
+        let search = item(account).merging([
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne,
         ]) { _, added in added }
@@ -28,19 +52,17 @@ public enum TokenStore {
         let status = SecItemCopyMatching(search as CFDictionary, &found)
 
         guard status == errSecSuccess,
-              let tokenData = found as? Data,
-              let token = String(data: tokenData, encoding: .utf8),
-              !token.isEmpty
+              let data = found as? Data,
+              let value = String(data: data, encoding: .utf8),
+              !value.isEmpty
         else { return nil }
 
-        return token
+        return value
     }
 
-    public static func save(_ token: String) throws {
-        delete()
-
-        let labelledItem = tokenItem.merging([
-            kSecValueData as String: Data(token.utf8),
+    private static func add(_ value: String, as account: String) throws {
+        let labelledItem = item(account).merging([
+            kSecValueData as String: Data(value.utf8),
             kSecAttrLabel as String: "Rhei GitHub token",
         ]) { _, added in added }
 
@@ -49,9 +71,5 @@ public enum TokenStore {
         guard status == errSecSuccess else {
             throw KeychainError(status: status)
         }
-    }
-
-    public static func delete() {
-        SecItemDelete(tokenItem as CFDictionary)
     }
 }

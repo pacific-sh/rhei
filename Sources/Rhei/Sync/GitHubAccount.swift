@@ -9,18 +9,18 @@ final class GitHubAccount {
     private(set) var api: GitHubAPI?
 
     func restoreSavedLogin() {
-        guard let savedToken = TokenStore.load() else { return }
+        guard let savedCredentials = TokenStore.load() else { return }
 
-        api = GitHubAPI(token: savedToken)
+        api = GitHubAPI(credentials: savedCredentials, saveRenewed: TokenStore.save)
         login = UserDefaults.standard.string(forKey: Preferences.githubLogin)
     }
 
     func signIn(with code: DeviceLogin.Code) async throws {
-        let token = try await DeviceLogin.waitForToken(code)
-        let api = GitHubAPI(token: token)
+        let credentials = try await DeviceLogin.waitForCredentials(code)
+        let api = GitHubAPI(credentials: credentials, saveRenewed: TokenStore.save)
         let user = try await api.user()
 
-        try TokenStore.save(token)
+        try TokenStore.save(credentials)
         UserDefaults.standard.set(user.login, forKey: Preferences.githubLogin)
 
         self.api = api
@@ -46,7 +46,7 @@ final class GitHubAccount {
         let loadedRepositories = try await api.ownedRepositoriesMostRecentFirst()
         try Task.checkCancellation()
 
-        let isStillSameAccount = self.api?.token == api.token
+        let isStillSameAccount = self.api === api
 
         guard isStillSameAccount else { return }
 

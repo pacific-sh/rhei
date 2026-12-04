@@ -6,4 +6,5 @@ enum GitHubApp {
     static let deviceCodeURL = "https://github.com/login/device/code"
     static let accessTokenURL = "https://github.com/login/oauth/access_token"
     static let deviceCodeGrantType = "urn:ietf:params:oauth:grant-type:device_code"
+    static let refreshTokenGrantType = "refresh_token"
 }
