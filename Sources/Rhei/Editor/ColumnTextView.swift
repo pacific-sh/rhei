@@ -103,6 +103,10 @@ final class ColumnTextView: NSTextView {
             .divided(atDistance: Style.timelineWidth, from: .maxXEdge).remainder
     }
 
+    override var mouseDownCanMoveWindow: Bool {
+        true
+    }
+
     override func resetCursorRects() {
         addCursorRect(textArea, cursor: .iBeam)
     }
