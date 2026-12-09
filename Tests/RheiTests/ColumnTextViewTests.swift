@@ -31,6 +31,11 @@ struct ColumnTextViewTests {
         #expect(cursor(afterMovingTo: point, from: .iBeam) == .arrow)
     }
 
+    @Test("The title bar over the text still drags the window")
+    func titleBarOverTheTextDragsTheWindow() {
+        #expect(ColumnTextView.plainText().mouseDownCanMoveWindow)
+    }
+
     @Test("A view floating above the text keeps its own pointer")
     func floatingViewKeepsItsPointer() {
         let panel = NSView(frame: NSRect(x: 300, y: 100, width: 200, height: 200))
