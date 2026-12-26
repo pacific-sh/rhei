@@ -24,6 +24,8 @@ struct SyncSettings: View {
 
             if isLoggedIn, isConnected {
                 schedule
+            } else if sync.isChangingRepository {
+                SyncStatus(sync: sync)
             }
 
             if let failure {
