@@ -57,6 +57,16 @@ extension FakeRemote: NoteRemote {
         return text.map { RemoteFile(text: $0, blob: Self.blob($0)) }
     }
 
+    func texts(at requestedCommits: [String]) async throws -> [String: String] {
+        var texts: [String: String] = [:]
+
+        for commit in commits where requestedCommits.contains(commit.sha) {
+            texts[commit.sha] = commit.text
+        }
+
+        return texts
+    }
+
     func commits(after knownCommit: String?) async throws -> [RemoteCommit] {
         let firstUnknown = knownCommit
             .flatMap { known in commits.firstIndex { $0.sha == known } }

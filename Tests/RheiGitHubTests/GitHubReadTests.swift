@@ -37,8 +37,10 @@ struct GitHubReadTests {
         let noteAtHead = try #require(try await note.file(at: headCommit))
         let commits = try await note.commits(after: nil)
         let newestCommit = try #require(commits.last)
+        let texts = try await note.texts(at: commits.map(\.sha))
 
         #expect(try await note.head(ifNoneMatch: etag) == .unchanged)
+        #expect(texts[newestCommit.sha] == noteAtHead.text)
         #expect(!noteAtHead.blob.isEmpty)
         #expect(commits == commits.sorted { $0.date <= $1.date })
         #expect(try await note.commits(after: newestCommit.sha).isEmpty)

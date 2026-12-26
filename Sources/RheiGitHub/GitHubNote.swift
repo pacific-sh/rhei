@@ -10,6 +10,8 @@ public struct GitHubNote: NoteRemote {
     public let path: String
 
     private static let commitsPerPage = 100
+    private static let commitsPerQuery = 25
+    private static let maximumConcurrentQueries = 8
 
     private var noteFile: RepositoryFile {
         RepositoryFile(api: api, repository: repository, path: path)
@@ -80,6 +82,34 @@ public struct GitHubNote: NoteRemote {
 
     public func file(at commit: String) async throws -> RemoteFile? {
         try await noteFile.read(at: commit)
+    }
+
+    public func texts(at commits: [String]) async throws -> [String: String] {
+        let batches = stride(from: 0, to: commits.count, by: Self.commitsPerQuery).map { start in
+            Array(commits[start..<min(start + Self.commitsPerQuery, commits.count)])
+        }
+
+        var texts: [String: String] = [:]
+
+        try await withThrowingTaskGroup(of: [String: String].self) { queries in
+            var remainingBatches = batches.makeIterator()
+
+            for _ in 0..<Self.maximumConcurrentQueries {
+                guard let batch = remainingBatches.next() else { break }
+
+                queries.addTask { try await noteFile.texts(at: batch) }
+            }
+
+            while let batchTexts = try await queries.next() {
+                texts.merge(batchTexts) { _, new in new }
+
+                if let batch = remainingBatches.next() {
+                    queries.addTask { try await noteFile.texts(at: batch) }
+                }
+            }
+        }
+
+        return texts
     }
 
     public func commits(after knownCommit: String?) async throws -> [RemoteCommit] {

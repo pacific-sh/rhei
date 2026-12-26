@@ -1,7 +1,8 @@
 import Foundation
 import RheiSync
 
-/// One file in a repository, read and written through GitHub's contents API.
+/// One file in a repository, read and written through GitHub's contents API,
+/// and read at many commits at once through its GraphQL API.
 struct RepositoryFile: Sendable {
     struct Author {
         let name: String
@@ -32,6 +33,72 @@ struct RepositoryFile: Sendable {
 
     func blob(at reference: String) async throws -> String? {
         try await contents(at: reference)?.sha
+    }
+
+    func texts(at commits: [String]) async throws -> [String: String] {
+        struct Query: Encodable {
+            let query: String
+            let variables: [String: String]
+        }
+
+        struct Blob: Decodable {
+            let text: String?
+            let isTruncated: Bool
+        }
+
+        struct Reply: Decodable {
+            struct Found: Decodable {
+                let repository: [String: Blob?]
+            }
+
+            struct Failure: Decodable {
+                let message: String
+            }
+
+            let data: Found?
+            let errors: [Failure]?
+        }
+
+        let aliases = commits.indices.map { "c\($0)" }
+        let declarations = aliases.map { "$\($0): String!" }.joined(separator: ", ")
+        let lookups = aliases.map { "\($0): object(expression: $\($0)) { ... on Blob { text isTruncated } }" }
+        let owner = String(repository.prefix { $0 != "/" })
+        let name = String(repository.dropFirst(owner.count + 1))
+
+        var variables = ["owner": owner, "name": name]
+
+        for (alias, commit) in zip(aliases, commits) {
+            variables[alias] = "\(commit):\(path)"
+        }
+
+        let query = """
+            query($owner: String!, $name: String!, \(declarations)) {
+              repository(owner: $owner, name: $name) { \(lookups.joined(separator: " ")) }
+            }
+            """
+
+        let response = try await api.send("/graphql", method: .post, body: Query(query: query, variables: variables))
+        let reply = try response.decoded(as: Reply.self)
+
+        if let failure = reply.errors?.first {
+            throw RemoteError.other(status: response.status, message: failure.message)
+        }
+
+        let blobs = reply.data?.repository.compactMapValues { $0 } ?? [:]
+        var texts: [String: String] = [:]
+
+        for (alias, commit) in zip(aliases, commits) {
+            guard let blob = blobs[alias] else { continue }
+
+            if let text = blob.text, !blob.isTruncated {
+                texts[commit] = text
+            } else {
+                // GraphQL leaves out the text of large files and ones it takes for binary.
+                texts[commit] = try await read(at: commit)?.text
+            }
+        }
+
+        return texts
     }
 
     func write(

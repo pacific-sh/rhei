@@ -36,6 +36,10 @@ actor PausedRemote: NoteRemote {
         RemoteFile(text: noteFromOtherDevice, blob: "blob")
     }
 
+    func texts(at commits: [String]) -> [String: String] {
+        Dictionary(uniqueKeysWithValues: commits.map { ($0, noteFromOtherDevice) })
+    }
+
     func commits(after commit: String?) -> [RemoteCommit] {
         [RemoteCommit(sha: "next", date: Date(timeIntervalSince1970: 0))]
     }
