@@ -11,8 +11,6 @@ struct RemoteExchange {
         case change(SyncChange)
     }
 
-    private static let maximumConcurrentDownloads = 8
-
     let remote: any NoteRemote
     let checkpoint: Checkpoint
     let folder: NoteFolder
@@ -81,36 +79,10 @@ struct RemoteExchange {
     private func download(after commit: String?) async throws -> [Version] {
         let knownIDs = Set(try folder.readHistory().map(\.id))
         let unknownCommits = try await remote.commits(after: commit).filter { !knownIDs.contains($0.sha) }
-        let remote = self.remote
+        let texts = try await remote.texts(at: unknownCommits.map(\.sha))
 
-        let downloadVersion: @Sendable (RemoteCommit) async throws -> Version? = { commit in
-            let note = try await remote.file(at: commit.sha)
-
-            return note.map { Version(id: commit.sha, date: commit.date, text: $0.text) }
+        return unknownCommits.compactMap { commit in
+            texts[commit.sha].map { Version(id: commit.sha, date: commit.date, text: $0) }
         }
-
-        var versions: [Version] = []
-
-        try await withThrowingTaskGroup(of: Version?.self) { downloads in
-            var remainingCommits = unknownCommits.makeIterator()
-
-            for _ in 0..<Self.maximumConcurrentDownloads {
-                guard let commit = remainingCommits.next() else { break }
-
-                downloads.addTask { try await downloadVersion(commit) }
-            }
-
-            while let version = try await downloads.next() {
-                if let version {
-                    versions.append(version)
-                }
-
-                if let commit = remainingCommits.next() {
-                    downloads.addTask { try await downloadVersion(commit) }
-                }
-            }
-        }
-
-        return versions.sorted { $0.date < $1.date }
     }
 }

@@ -40,6 +40,59 @@ struct GitHubNoteReadingTests {
         #expect(everyCommit.map(\.sha) == ["a", "b", "c"])
     }
 
+    @Test("the note at many commits comes a few commits per query, leaving out commits without it")
+    func textsAtCommits() async throws {
+        let commits = (1...1000).map { "commit\($0)" }
+
+        let remote = GitHubNote.answering { request in
+            let body = try jsonBody(of: request)
+            let variables = try #require(body?["variables"] as? [String: String])
+            let lookups = variables.filter { $0.key != "owner" && $0.key != "name" }
+
+            #expect(request.url?.path == "/graphql")
+            #expect(variables["owner"] == "example")
+            #expect(variables["name"] == "notes")
+            #expect(lookups.count <= 25)
+
+            let blobs = lookups.mapValues { expression -> Any in
+                expression == "commit7:note.txt" ? NSNull() : ["text": "at \(expression)", "isTruncated": false]
+            }
+            let reply = try JSONSerialization.data(withJSONObject: ["data": ["repository": blobs]])
+
+            return Reply(body: String(decoding: reply, as: UTF8.self))
+        }
+
+        let texts = try await remote.texts(at: commits)
+
+        #expect(texts.count == 999)
+        #expect(texts["commit1000"] == "at commit1000:note.txt")
+        #expect(texts["commit7"] == nil)
+    }
+
+    @Test("a note GraphQL cuts short is read whole through the contents API")
+    func truncatedNoteIsReadWhole() async throws {
+        let remote = GitHubNote.answering { request in
+            if request.url?.path == "/graphql" {
+                return Reply(body: #"{"data":{"repository":{"c0":{"text":"lar","isTruncated":true}}}}"#)
+            }
+
+            return Reply(body: #"{"sha":"blob","encoding":"base64","content":"bGFyZ2Ugbm90ZQ=="}"#)
+        }
+
+        #expect(try await remote.texts(at: ["commit"]) == ["commit": "large note"])
+    }
+
+    @Test("a failed query is an error, not commits without the note")
+    func failedQueryThrows() async {
+        let remote = GitHubNote.answering { _ in
+            Reply(body: #"{"data":null,"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded"}]}"#)
+        }
+
+        await #expect(throws: RemoteError.self) {
+            try await remote.texts(at: ["commit"])
+        }
+    }
+
     @Test("a note too large to come inline is read raw, at the same commit")
     func largeNoteIsReadRaw() async throws {
         let remote = GitHubNote.answering { request in

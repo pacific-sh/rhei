@@ -10,6 +10,10 @@ struct RevokedLoginRemote: NoteRemote {
         throw RemoteError.loginRevoked
     }
 
+    func texts(at commits: [String]) throws -> [String: String] {
+        throw RemoteError.loginRevoked
+    }
+
     func commits(after commit: String?) throws -> [RemoteCommit] {
         throw RemoteError.loginRevoked
     }
